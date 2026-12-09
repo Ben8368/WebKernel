@@ -1,9 +1,131 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>地点图片核验助手</title><link rel="stylesheet" href="panel.css"></head><body>
-<header><span class="eyebrow">LOCATION CHECK / 0.1.0</span><h1>地点图片核验助手</h1><p>小红书 → 豆包 · 每个地点 5 张封面</p></header>
-<main>
-<section><h2>01 导入地点</h2><label for="file">Excel / CSV / TXT</label><input id="file" type="file" accept=".xlsx,.csv,.txt"><p class="hint">Excel 读取首个工作表；优先识别“地点”或“地址”列，否则读取第一列。</p><label for="places">或粘贴地点（每行一个）</label><textarea id="places" rows="4" placeholder="新加坡滨海湾金沙酒店&#10;新加坡鱼尾狮公园"></textarea><button id="add" class="secondary">加入队列</button></section>
-<section><h2>02 运行任务</h2><label class="check"><input type="checkbox" id="consent">我确认有权使用这些图片并允许将它们提交给豆包，且遵守两平台规则。</label><div class="buttons"><button id="login" class="secondary">打开两平台登录</button><button id="start">开始 / 继续</button><button id="pause" class="secondary" disabled>暂停</button></div><p class="hint">保持 Chrome 和此侧栏打开；自动顺序执行，失败即暂停，不绕过验证。</p><div id="status" role="status">就绪</div><progress id="progress" value="0" max="1"></progress><div id="stats" class="hint"></div></section>
-<section><h2>03 任务与结果</h2><div class="buttons"><button id="export" class="secondary">导出 CSV</button><button id="retry" class="secondary">重置待修复</button><button id="clear" class="danger">清空记录</button></div><div id="jobs"></div></section>
-<details><summary>高级设置 / 网页适配</summary><p class="hint">平台网页结构可能变化。填写 CSS 选择器；留空的可选项使用自动识别。仅在停止状态下修改。</p><div id="settings"></div><button id="save" class="secondary">保存设置</button><button id="defaults" class="secondary">恢复默认</button></details>
-<details><summary>使用限制与隐私</summary><p>仅处理公开地点或你获授权核验的场所。不要用于识别、跟踪个人或推断私人住址。扩展仅通过正常网页与获准的图片链接工作，不读取或导出账号 Cookie，不使用隐藏接口，不绕过访问控制。地点、来源和结果保存在本机 Chrome 扩展存储；图片会发送至豆包。AI 判断不是地点真实性证明。</p></details>
-</main><script type="module" src="panel.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoOAI</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body hidden>
+  <div class="app-window">
+    <header class="topbar">
+      <div class="window-brand">
+        <img src="icons/icon48.png" alt="">
+        <div class="brand-copy">
+          <h1>AutoOAI</h1>
+          <p>OpenAI Ads Workflow</p>
+        </div>
+      </div>
+      <div class="window-controls">
+        <span id="engine-badge" class="version-badge" data-state="checking" title="正在检查 core 核心算法">引擎检查中</span>
+        <button id="theme-toggle" class="icon-button" type="button" title="切换浅色主题" aria-label="切换浅色主题">
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v2M12 19.5v2M4.4 4.4l1.4 1.4M18.2 18.2l1.4 1.4M2.5 12h2M19.5 12h2M4.4 19.6l1.4-1.4M18.2 5.8l1.4-1.4"/></svg>
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 15.3A7.8 7.8 0 0 1 8.7 4.6 8.2 8.2 0 1 0 19.4 15.3Z"/></svg>
+        </button>
+        <button id="preferences-open" class="icon-button" type="button" title="扩展设置" aria-label="扩展设置" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0L6.2 6.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.16-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.16.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.16.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="地点核验">
+      <button id="task-tab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="task-view">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 20h6M12 16v4"/></svg>
+        核验任务
+      </button>
+      <button id="results-tab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="results-view" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+        任务与结果
+      </button>
+    </nav>
+
+    <main class="content-area">
+      <div id="task-view" class="view" role="tabpanel" aria-labelledby="task-tab" tabindex="0">
+        <section class="glass-card" aria-labelledby="import-title">
+          <h2 id="import-title">导入地点</h2>
+          <label for="file">Excel / CSV / TXT</label>
+          <input id="file" type="file" accept=".xlsx,.csv,.txt" aria-describedby="file-hint">
+          <p id="file-hint" class="hint">Excel 读取首个工作表，优先识别地点或地址列。</p>
+          <label for="places">或粘贴地点（每行一个）</label>
+          <textarea id="places" rows="3" placeholder="新加坡滨海湾金沙酒店&#10;新加坡鱼尾狮公园"></textarea>
+          <div class="actions"><button id="add" type="button">加入队列</button></div>
+        </section>
+
+      <section class="glass-card" aria-labelledby="run-title">
+          <h2 id="run-title">运行核验</h2>
+          <label class="check"><input id="consent" type="checkbox">我确认有权使用这些图片并允许将它们提交给豆包，且遵守两平台规则。</label>
+          <div class="actions">
+            <button id="start" class="primary" type="button">开始 / 继续</button>
+            <button id="pause" type="button" disabled>暂停</button>
+            <button id="login" type="button">打开两平台登录</button>
+          </div>
+          <p class="hint">核验期间请保留打开浮窗的网页标签。任务按顺序执行，遇到错误时暂停。</p>
+          <progress id="progress" aria-label="核验进度" value="0" max="1"></progress>
+          <p id="stats" class="hint"></p>
+        </section>
+      </div>
+
+      <div id="results-view" class="view" role="tabpanel" aria-labelledby="results-tab" tabindex="0" hidden>
+        <section class="glass-card" aria-labelledby="results-title">
+          <h2 id="results-title">任务与结果</h2>
+          <div class="actions">
+            <button id="export" type="button">导出 CSV</button>
+            <button id="retry" type="button">重置待修复</button>
+            <button id="clear" class="danger" type="button">清空记录</button>
+          </div>
+          <p id="jobs-empty" class="hint empty">暂无任务。导入地点后，任务和核验结果会显示在这里。</p>
+          <div id="jobs" class="list"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.8 7.6 7 9 4.2-1.4 7-4.6 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+      <p id="status" role="status">就绪</p>
+    </footer>
+  </div>
+
+  <dialog id="preferences" class="preferences" aria-labelledby="preferences-title">
+    <header class="dialog-heading">
+      <h2 id="preferences-title">扩展设置</h2>
+      <form method="dialog">
+        <button class="icon-button" type="submit" aria-label="关闭设置" title="关闭设置" autofocus>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </form>
+    </header>
+    <details class="glass-card">
+      <summary>网页适配</summary>
+      <p class="hint">仅在停止状态下修改。填写 CSS 选择器，留空的可选项使用自动识别。</p>
+      <div id="settings"></div>
+      <div class="actions">
+        <button id="save" class="primary" type="button">保存设置</button>
+        <button id="defaults" type="button">恢复默认</button>
+      </div>
+      <p id="settings-status" class="hint" role="status" hidden></p>
+    </details>
+    <details class="glass-card">
+      <summary>构建版本</summary>
+      <dl class="build-info">
+        <dt>扩展版本</dt><dd id="build-version">读取中</dd>
+        <dt>构建类型</dt><dd id="build-type">读取中</dd>
+        <dt id="build-expiry-label" hidden>有效至</dt><dd id="build-expiry" hidden></dd>
+      </dl>
+    </details>
+    <details class="glass-card">
+      <summary>使用限制与隐私</summary>
+      <p class="hint">仅处理公开地点或你获授权核验的场所。请勿用于识别、跟踪个人或推断私人住址。</p>
+      <p class="hint">地点、来源和结果保存在 Chrome 扩展存储。图片会提交给豆包，地点及豆包回复会发送到核心服务。扩展通过正常网页与获准的图片链接工作，无需提供 Cookie 或密码。AI 判断仅供筛选参考。</p>
+    </details>
+  </dialog>
+  <dialog id="confirmation" class="preferences" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
+    <h2 id="confirmation-title">确认操作</h2>
+    <p id="confirmation-message" class="hint"></p>
+    <form class="actions" method="dialog">
+      <button value="cancel" autofocus>取消</button>
+      <button class="danger" value="accept">确认</button>
+    </form>
+  </dialog>
+  <script type="module" src="panel-entry.js"></script>
+</body>
+</html>

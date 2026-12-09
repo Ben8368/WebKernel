@@ -7,35 +7,153 @@ import {doubaoPage} from './adapters/doubao.js';
 const $=id=>document.getElementById(id);
 const defaults={card:'section.note-item, div.note-item',cover:'a.cover img, img.cover, a[href*="/explore/"] img, a[href*="/search_result/"] img',editor:'textarea.semi-input-textarea, textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"][data-placeholder]',send:'[data-testid="chat_input_send_button"], [data-testid="send_button"], button[aria-label="发送"], button[title="发送"], [role="button"][aria-label="发送"], button[aria-label="Send"]',composer:'',attachments:'',reply:'[data-testid*="assistant"], [data-message-role="assistant"], [data-role="assistant"], [class*="markdown"]',delay:8,timeout:240};
 const fields={card:'小红书笔记卡片',cover:'小红书卡片封面',editor:'豆包输入框',send:'豆包发送按钮',composer:'豆包输入区容器（可选）',attachments:'豆包单张附件预览（可选）',reply:'豆包回复区域',delay:'地点间隔（秒，至少 8）',timeout:'回复超时（秒，60–600）'};
-let jobs=[],config={...defaults},running=false,stop=false,searchTab=null,foreignRun=false;
-let status='就绪';
-const setStatus=s=>{$('status').textContent=status=s;};
+let jobs=[],config={...defaults},running=false,stop=false,searchTab=null;
+const setStatus=message=>{$('status').textContent=message;};
+function setEngineStatus(state, message, detail='') {
+  const badge = $('engine-badge');
+  badge.dataset.state = state;
+  badge.textContent = message;
+  badge.title = detail || message;
+}
+async function ensureEngineReady() {
+  setEngineStatus('checking', '引擎检查中', '正在检查 core 授权和核心算法');
+  try {
+    await assertCoreReady();
+    setEngineStatus('ready', '引擎就绪', 'core 已授权，核心算法检查通过');
+  } catch (error) {
+    setEngineStatus('damaged', '引擎损坏', error.message || String(error));
+    throw error;
+  }
+}
 const storageKey='locationChecker_v1';
 async function persist(){await chrome.storage.local.set({[storageKey]:{jobs,config,searchTab}});}
-async function load(){const obj=(await chrome.storage.local.get(storageKey))[storageKey];if(obj){jobs=Array.isArray(obj.jobs)?obj.jobs:[];config={...defaults,...obj.config};searchTab=obj.searchTab??null;}}
-function interrupted(){for(const j of jobs)if(j.status==='running'){j.status=['sending','reply'].includes(j.phase)?'uncertain':'failed';j.error='上次运行中断，请核对后恢复。';}}
+function restoreState(saved) {
+  jobs = Array.isArray(saved?.jobs) ? saved.jobs : [];
+  config = {...defaults, ...saved?.config};
+  searchTab = saved?.searchTab ?? null;
+}
+async function load(){restoreState((await chrome.storage.local.get(storageKey))[storageKey]);}
+function interrupted() {
+  const interruptedJobs = jobs.filter(job => job.status === 'running');
+  for (const job of interruptedJobs) {
+    job.status = ['sending', 'reply'].includes(job.phase) ? 'uncertain' : 'failed';
+    job.error = '上次运行中断，请核对后恢复。';
+  }
+  return Boolean(interruptedJobs.length);
+}
 function elem(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
 function safeLink(text,url){try{const u=new URL(url);if(u.protocol!=='https:'||!/(^|\.)(xiaohongshu\.com|xhscdn\.com|doubao\.com)$/.test(u.hostname))return null;const a=elem('a',text);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return null;}}
-function render(){const done=jobs.filter(j=>j.status==='done').length,failed=jobs.filter(j=>['failed','uncertain'].includes(j.status)).length;$('progress').max=jobs.length||1;$('progress').value=done;$('stats').textContent=`总计 ${jobs.length} · 完成 ${done} · 待修复/核对 ${failed} · 待处理 ${jobs.filter(j=>j.status==='pending').length}`;
-  for(const id of ['file','places','add','start','clear','retry','save','defaults','login','consent'])$(id).disabled=running||foreignRun;
-  $('pause').disabled=!running;$('export').disabled=!jobs.length;
-  for(const e of $('settings').querySelectorAll('input'))e.disabled=running||foreignRun;
-  const fragment=document.createDocumentFragment();for(const j of jobs){const article=elem('article'),head=elem('div',undefined,'jobhead');head.append(elem('strong',j.place),elem('span',statuses[j.status]||j.status,'tag '+j.status));article.append(head);
-    if(j.phase&&j.status==='running')article.append(elem('div',j.phase,'hint'));if(j.error)article.append(elem('p',j.error,'hint failed'));
-    if(j.aiUrl){const a=safeLink('打开豆包会话',j.aiUrl);if(a)article.append(a);}
-    if(j.sources.length){const d=elem('details'),sum=elem('summary',`图片及核验结果 (${j.sources.length})`);d.append(sum);for(const [i,s] of j.sources.entries()){const r=j.results.find(x=>x.index===i+1),box=elem('div',undefined,'result');box.append(elem('strong',`${i+1}. ${r?r.result+' · '+r.confidence:'待核验'}`));if(r)box.append(elem('p',r.reason));const a=safeLink('原笔记',s.noteUrl),b=safeLink('图片',s.url);if(a)box.append(a);if(b)box.append(document.createTextNode('　'),b);d.append(box);}article.append(d);}
-    if(j.status==='uncertain'){const b=elem('button','读取已有豆包回复','secondary');b.disabled=running||foreignRun;b.onclick=()=>guard(()=>recover(j.id));article.append(b);const c=elem('button','确认未发送 / 重新核验','danger');c.disabled=running||foreignRun;c.onclick=()=>guard(async()=>{if(!confirm('请先检查原豆包会话。重新核验可能重复发送，确定继续？'))return;const x=jobs.find(y=>y.id===j.id);Object.assign(x,{status:'pending',phase:'',sources:[],results:[],token:'',error:'',aiUrl:'',aiTab:null});await persist();render();});article.append(c);}
-    fragment.append(article);} $('jobs').replaceChildren(fragment);
+const phaseLabels = {sending: '发送给豆包', reply: '等待豆包回复'};
+
+function render() {
+  const done = jobs.filter(job => job.status === 'done').length;
+  const failed = jobs.filter(job => ['failed', 'uncertain'].includes(job.status)).length;
+  const pending = jobs.filter(job => job.status === 'pending').length;
+  const busy = running;
+  $('progress').max = jobs.length || 1;
+  $('progress').value = done;
+  $('stats').textContent = `总计 ${jobs.length} · 完成 ${done} · 待修复/核对 ${failed} · 待处理 ${pending}`;
+  for (const id of ['file', 'places', 'add', 'start', 'clear', 'retry', 'save', 'defaults', 'login', 'consent']) {
+    $(id).disabled = busy;
+  }
+  $('pause').disabled = !running;
+  $('export').disabled = !jobs.length;
+  $('jobs-empty').hidden = Boolean(jobs.length);
+  for (const input of $('settings').querySelectorAll('input')) input.disabled = busy;
+
+  const list = $('jobs');
+  const opened = new Set([...list.querySelectorAll('details[open]')].map(details => details.dataset.job));
+  const fragment = document.createDocumentFragment();
+  for (const job of jobs) {
+    const article = elem('article', undefined, 'job');
+    const heading = elem('div', undefined, 'jobhead');
+    heading.append(elem('strong', job.place), elem('span', statuses[job.status] || job.status, 'tag ' + job.status));
+    article.append(heading);
+    if (job.phase && job.status === 'running') article.append(elem('p', phaseLabels[job.phase] || job.phase, 'hint'));
+    if (job.error) article.append(elem('p', job.error, 'hint job-error'));
+    const conversation = safeLink('打开豆包会话', job.aiUrl);
+    if (conversation) article.append(conversation);
+
+    if (job.sources.length) {
+      const details = elem('details', undefined, 'job-results');
+      details.dataset.job = job.id;
+      details.open = opened.has(job.id);
+      details.append(elem('summary', `图片及核验结果（${job.sources.length}）`));
+      for (const [index, source] of job.sources.entries()) {
+        const result = job.results.find(item => item.index === index + 1);
+        const label = result ? `${result.result} · ${result.confidence}` : '待核验';
+        const box = elem('div', undefined, 'result');
+        box.append(elem('strong', `${index + 1}. ${label}`));
+        if (result) box.append(elem('p', result.reason));
+        const links = elem('div', undefined, 'result-links');
+        for (const link of [safeLink('原笔记', source.noteUrl), safeLink('图片', source.url)]) {
+          if (link) links.append(link);
+        }
+        if (links.childElementCount) box.append(links);
+        details.append(box);
+      }
+      article.append(details);
+    }
+
+    if (job.status === 'uncertain') {
+      const actions = elem('div', undefined, 'actions');
+      const read = elem('button', '读取已有豆包回复');
+      read.disabled = busy;
+      read.onclick = () => guard(() => recover(job.id));
+      const retry = elem('button', '确认未发送 / 重新核验', 'danger');
+      retry.disabled = busy;
+      retry.onclick = () => guard(async () => {
+        const current = jobs.find(item => item.id === job.id && item.status === 'uncertain');
+        if (!current || !await confirmAction('请先检查原豆包会话。重新核验可能重复发送，确定继续？')) return;
+        Object.assign(current, {status: 'pending', phase: '', sources: [], results: [], token: '', error: '', aiUrl: '', aiTab: null});
+        await persist();
+      });
+      actions.append(read, retry);
+      article.append(actions);
+    }
+    fragment.append(article);
+  }
+  list.replaceChildren(fragment);
 }
 function renderSettings(){const box=$('settings');box.replaceChildren();for(const [k,name] of Object.entries(fields)){const l=elem('label',name),i=elem('input');i.id='cfg_'+k;l.htmlFor=i.id;i.value=config[k];i.type=['delay','timeout'].includes(k)?'number':'text';box.append(l,i);}}
-async function guard(fn){if(running||foreignRun)return;try{await navigator.locks.request('location-checker-run',{ifAvailable:true},async lock=>{if(!lock)throw Error('另一个侧栏正在运行，请勿同时操作');await load();interrupted();await fn();});}catch(e){setStatus(e.message||String(e));}finally{render();}}
+async function guard(fn, reportError=setStatus){if(running)return;try{await navigator.locks.request('location-checker-run',{ifAvailable:true},async lock=>{if(!lock)throw Error('另一个浮窗正在执行任务，请稍后再试。');await load();if(interrupted())await persist();await fn();});}catch(e){reportError(e.message||String(e));}finally{render();}}
+
+let cancelConfirmation;
+function confirmAction(message) {
+  const dialog = $('confirmation');
+  $('confirmation-message').textContent = message;
+  return new Promise(resolve => {
+    const listeners = new AbortController();
+    function finish(accepted) {
+      listeners.abort();
+      cancelConfirmation = null;
+      dialog.close();
+      resolve(accepted);
+    }
+    cancelConfirmation = () => finish(false);
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      finish(false);
+    }, {signal: listeners.signal});
+    dialog.addEventListener('submit', event => {
+      event.preventDefault();
+      finish(event.submitter?.value === 'accept');
+    }, {signal: listeners.signal});
+    dialog.showModal();
+  });
+}
 async function addPlaces(places){const existing=new Set(jobs.map(j=>j.place));const fresh=places.filter(p=>!existing.has(p));if(fresh.some(p=>p.length>300))throw Error('地点名称不能超过300字');if(jobs.length+fresh.length>500)throw Error('队列最多500个地点，请分批');jobs.push(...makeJobs(fresh));await persist();render();setStatus(`新增 ${fresh.length} 个地点（自动去重）`);}
 $('add').onclick=()=>guard(async()=>{await addPlaces([...new Set($('places').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))]);$('places').value='';});
 $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;await guard(async()=>{if(f.size>20*1024*1024)throw Error('文件超过20 MB');const ext=f.name.split('.').pop().toLowerCase();let list;if(ext==='xlsx')list=placesFromRows(await readXlsx(f));else if(ext==='csv')list=placesFromRows(parseCSV(await f.text()));else if(ext==='txt')list=(await f.text()).replace(/^\uFEFF/,'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);else throw Error('请使用 XLSX、UTF-8 CSV 或 TXT');await addPlaces([...new Set(list)]);});$('file').value='';};
-$('login').onclick=()=>guard(async()=>{await chrome.tabs.create({url:'https://www.xiaohongshu.com/explore',active:true});await chrome.tabs.create({url:AI_URL,active:true});setStatus('请在两个平台完成登录，然后返回侧栏开始。');});
-$('save').onclick=()=>guard(async()=>{const cfg={...config};for(const k of Object.keys(fields)){const v=$('cfg_'+k).value.trim();if(['delay','timeout'].includes(k)){const n=Number(v),min=k==='delay'?8:60,max=k==='delay'?300:600;if(!Number.isInteger(n)||n<min||n>max)throw Error(`${fields[k]} 超出范围`);cfg[k]=n;}else{if(!v&&!['composer','attachments'].includes(k))throw Error(fields[k]+' 不能为空');if(v)document.querySelector(v);cfg[k]=v;}}config=cfg;await persist();setStatus('设置已保存');});
-$('defaults').onclick=()=>guard(async()=>{config={...defaults};await persist();renderSettings();setStatus('已恢复默认设置');});
-$('clear').onclick=()=>guard(async()=>{if(!confirm('清空本机全部任务记录？豆包网页会话不会被删除。'))return;jobs=[];await persist();setStatus('记录已清空');});
+$('login').onclick=()=>guard(async()=>{await chrome.tabs.create({url:'https://www.xiaohongshu.com/explore',active:true});await chrome.tabs.create({url:AI_URL,active:true});setStatus('请在两个平台完成登录，然后返回打开浮窗的网页开始核验。');});
+function setSettingsStatus(message) {
+  $('settings-status').hidden = false;
+  $('settings-status').textContent = message;
+}
+
+$('save').onclick=()=>guard(async()=>{const cfg={...config};for(const k of Object.keys(fields)){const v=$('cfg_'+k).value.trim();if(['delay','timeout'].includes(k)){const n=Number(v),min=k==='delay'?8:60,max=k==='delay'?300:600;if(!Number.isInteger(n)||n<min||n>max)throw Error(`${fields[k]} 超出范围`);cfg[k]=n;}else{if(!v&&!['composer','attachments'].includes(k))throw Error(fields[k]+' 不能为空');if(v)document.querySelector(v);cfg[k]=v;}}config=cfg;await persist();setSettingsStatus('设置已保存');},setSettingsStatus);
+$('defaults').onclick=()=>guard(async()=>{config={...defaults};await persist();renderSettings();setSettingsStatus('已恢复默认设置');},setSettingsStatus);
+$('clear').onclick=()=>guard(async()=>{if(!await confirmAction('清空本机全部任务记录？豆包网页会话不会被删除。'))return;jobs=[];await persist();setStatus('记录已清空');});
 $('retry').onclick=()=>guard(async()=>{let count=0;for(const j of jobs)if(j.status==='failed'){Object.assign(j,{status:'pending',phase:'',error:'',sources:[],results:[],token:'',aiUrl:'',aiTab:null});count++;}await persist();setStatus(`已重置 ${count} 个任务；发送状态不明的任务不会自动重试。`);});
 $('export').onclick=()=>{const blob=new Blob([exportCSV(jobs)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=elem('a');a.href=url;a.download=`地点核验_${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);};
 $('pause').onclick=()=>{stop=true;setStatus('正在暂停；已经发出的豆包请求无法撤回。');};
@@ -43,7 +161,7 @@ function checkStop(){if(stop)throw Error('用户暂停');}
 async function waitFor(fn,ms,description){const end=Date.now()+ms;let last='';while(Date.now()<end){checkStop();const value=await fn();if(value?.error)throw Error(value.error);if(value?.ok)return value.value;last=value?.reason||last;await sleep(1000);}throw Error(description+'超时'+(last?'：'+last:''));}
 async function inject(tabId,func,args){const [r]=await chrome.scripting.executeScript({target:{tabId},world:'MAIN',func,args});if(!r||r.result===undefined)throw Error('网页未返回数据，请检查标签页是否仍打开');return r.result;}
 async function waitTab(tabId,host){return waitFor(async()=>{const t=await chrome.tabs.get(tabId);if(t.status!=='complete'||!t.url)return {};let u;try{u=new URL(t.url);}catch{return {};};if(u.hostname!==host)return {error:'网页跳转到其他站点，请检查登录状态'};return {ok:true,value:t};},45000,'网页加载');}
-async function phase(j,p){j.phase=p;setStatus(`${j.place} · ${p}`);await persist();render();checkStop();}
+async function phase(j,p){j.phase=p;setStatus(`${j.place} · ${phaseLabels[p]||p}`);await persist();render();checkStop();}
 async function openSearch(place){let t;if(searchTab!==null){try{t=await chrome.tabs.get(searchTab);if(new URL(t.url).hostname!=='www.xiaohongshu.com')t=null;}catch{t=null;}}if(!t)t=await chrome.tabs.create({url:searchUrl(place),active:true});else t=await chrome.tabs.update(t.id,{url:searchUrl(place),active:true});searchTab=t.id;await persist();await waitTab(t.id,'www.xiaohongshu.com');return t.id;}
 async function downloadImage(s,i){checkStop();const u=new URL(s.url);if(u.protocol!=='https:'||!/(^|\.)(xhscdn\.com|xiaohongshu\.com)$/.test(u.hostname))throw Error('图片地址不在许可域名');const r=await fetch(u.href,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(25000)});if(!r.ok)throw Error(`第${i+1}张图片无法读取 (HTTP ${r.status})，不尝试绕过限制`);if(Number(r.headers.get('content-length'))>8*1024*1024)throw Error('图片超过8 MB');const reader=r.body.getReader(),chunks=[];let size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8*1024*1024){await reader.cancel();throw Error('图片超过8 MB');}chunks.push(value);}let blob=new Blob(chunks,{type:(r.headers.get('content-type')||'').split(';')[0]});if(!['image/jpeg','image/png','image/webp','image/avif'].includes(blob.type))throw Error('图片格式不受支持：'+blob.type);const bitmap=await createImageBitmap(blob);try{if(bitmap.width<120||bitmap.height<120)throw Error('图片尺寸不足');if(blob.size>2*1024*1024||blob.type==='image/avif'){const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.86));if(!blob||blob.size>3*1024*1024)throw Error('图片压缩后仍过大');}}finally{bitmap.close();}const base64=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(String(fr.result).split(',')[1]);fr.onerror=reject;fr.readAsDataURL(blob);});return {name:`image_${i+1}.${({ 'image/jpeg':'jpg','image/png':'png','image/webp':'webp'})[blob.type]||'jpg'}`,type:blob.type,base64};}
 const ai=(tab,action,payload={})=>inject(tab,doubaoPage,[action,config,payload]);
@@ -56,7 +174,7 @@ async function runJob(j) {
   j.token = 'LC' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 
   await phase(j, '检查版本与核心仓库');
-  await assertCoreReady();
+  await ensureEngineReady();
   await phase(j, '搜索小红书');
   const tab = await openSearch(j.place);
   let last = '', stable = 0;
@@ -118,7 +236,7 @@ async function runJob(j) {
   }, 20000, '发送准备');
 
   await phase(j, '检查发送授权');
-  await assertCoreReady();
+  await ensureEngineReady();
   // Persist the transition before clicking so recovery can distinguish a possible send.
   await phase(j, 'sending');
   const sent = await ai(aiTab.id, 'send', { token: j.token });
@@ -148,6 +266,116 @@ async function runJob(j) {
   }
 }
 $("start").onclick=()=>guard(async()=>{if(!$('consent').checked)throw Error('请确认图片使用及提交授权');if(!jobs.some(j=>j.status==='pending'))throw Error('没有待处理地点');running=true;stop=false;render();try{for(const j of jobs.filter(j=>j.status==='pending')){if(stop)break;try{await runJob(j);}catch(e){j.status=['sending','reply'].includes(j.phase)?'uncertain':'failed';j.error=e.message||String(e);await persist();render();setStatus(`已暂停：${j.place}\n${j.error}`);break;}if(jobs.some(x=>x.status==='pending')){setStatus(`当前地点已完成，下一个地点将在 ${config.delay} 秒后开始`);for(let i=0;i<config.delay&&!stop;i++)await sleep(1000);}}if(!jobs.some(j=>j.status==='pending')&&jobs.every(j=>j.status==='done'))setStatus('全部地点已核验完成');else if(stop)setStatus('已暂停；可继续待处理任务。');}finally{running=false;stop=false;render();}});
-async function recover(id){const j=jobs.find(x=>x.id===id);if(!j||j.status!=='uncertain')return;await assertCoreReady();running=true;stop=false;render();try{let tab;try{tab=await chrome.tabs.get(j.aiTab);if(!tab.url.startsWith('https://www.doubao.com/chat'))tab=null;}catch{}if(!tab){if(!j.aiUrl||new URL(j.aiUrl).pathname.replace(/\/$/,'')==='/chat')throw Error('原会话标签已关闭且无专属会话地址，请人工核对');tab=await chrome.tabs.create({url:j.aiUrl,active:true});}await waitTab(tab.id,'www.doubao.com');setStatus('只读取已有回复，不发送新消息');j.results=await readReply(j,tab.id,Math.min(60000,config.timeout*1000));j.status='done';j.error='';j.phase='';await persist();setStatus('已恢复回复');}catch(e){j.error=e.message;await persist();setStatus('未能恢复：'+e.message);}finally{running=false;stop=false;render();}}
-// A lock prevents duplicate automation if multiple browser windows have a sidebar open.
-await navigator.locks.request('location-checker-run',{ifAvailable:true},async lock=>{await load();if(lock){interrupted();await persist();}else{foreignRun=true;setStatus('其他侧栏正在执行任务。完成后请重新打开本侧栏。');}});renderSettings();render();getBuildMetadata().then(meta=>{if(meta.expiresAt)setStatus(`本构建有效至 ${meta.expiresAt} (UTC)`);}).catch(e=>setStatus(e.message));
+async function recover(id){const j=jobs.find(x=>x.id===id);if(!j||j.status!=='uncertain')return;await ensureEngineReady();running=true;stop=false;render();try{let tab;try{tab=await chrome.tabs.get(j.aiTab);if(!tab.url.startsWith('https://www.doubao.com/chat'))tab=null;}catch{}if(!tab){if(!j.aiUrl||new URL(j.aiUrl).pathname.replace(/\/$/,'')==='/chat')throw Error('原会话标签已关闭且无专属会话地址，请人工核对');tab=await chrome.tabs.create({url:j.aiUrl,active:true});}await waitTab(tab.id,'www.doubao.com');setStatus('只读取已有回复，不发送新消息');j.results=await readReply(j,tab.id,Math.min(60000,config.timeout*1000));j.status='done';j.error='';j.phase='';await persist();setStatus('已恢复回复');}catch(e){j.error=e.message;await persist();setStatus('未能恢复：'+e.message);}finally{running=false;stop=false;render();}}
+const tabs = [...document.querySelectorAll('.tab')];
+function selectTab(active, {focus = false} = {}) {
+  for (const tab of tabs) {
+    const selected = tab === active;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !selected;
+  }
+  document.querySelector('main').scrollTop = 0;
+  if (focus) active.focus();
+}
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click', () => {
+    if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab);
+  });
+  tab.addEventListener('keydown', event => {
+    const targets = {
+      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    selectTab(tabs[targets[event.key]], {focus: true});
+  });
+}
+
+const themeKey = 'locationChecker_theme';
+const systemTheme = matchMedia('(prefers-color-scheme: light)');
+const pageOrigin = window.parent !== window ? location.ancestorOrigins[0] : null;
+let pageTheme = new URLSearchParams(location.hash.slice(1)).get('theme');
+
+function notifyOverlay(type, data) {
+  if (pageOrigin) window.parent.postMessage({type, ...data}, pageOrigin);
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const label = theme === 'light' ? '切换深色主题' : '切换浅色主题';
+  $('theme-toggle').title = label;
+  $('theme-toggle').setAttribute('aria-label', label);
+  if (!document.body.hidden) notifyOverlay('location-checker:overlay-theme', {theme});
+}
+function syncTheme() {
+  applyTheme(localStorage.getItem(themeKey) || (pageOrigin ? pageTheme : (systemTheme.matches ? 'light' : 'dark')));
+}
+syncTheme();
+systemTheme.addEventListener('change', syncTheme);
+window.addEventListener('storage', event => {
+  if (event.key === themeKey || event.key === null) syncTheme();
+});
+$('theme-toggle').onclick = () => {
+  const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  localStorage.setItem(themeKey, theme);
+  applyTheme(theme);
+};
+$('preferences-open').onclick = () => {
+  $('settings-status').hidden = true;
+  $('preferences').showModal();
+};
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+    notifyOverlay('location-checker:dismiss-overlay');
+  }
+});
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== pageOrigin) return;
+  if (event.data?.type === 'location-checker:hide-overlay') {
+    cancelConfirmation?.();
+    if ($('preferences').open) $('preferences').close();
+  }
+  if (event.data?.type === 'location-checker:show-overlay' && ['light', 'dark'].includes(event.data.theme)) {
+    pageTheme = event.data.theme;
+    syncTheme();
+  }
+});
+
+const version = chrome.runtime.getManifest().version;
+$('build-version').textContent = version;
+$('status').textContent = `v${version}`;
+$('status').title = `扩展版本 ${version}`;
+getBuildMetadata().then(meta => {
+  $('build-type').textContent = meta.signature ? '签名发布版' : '未签名开发版';
+  if (meta.expiresAt) {
+    $('build-expiry').textContent = meta.expiresAt.replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+    $('build-expiry').hidden = false;
+    $('build-expiry-label').hidden = false;
+  }
+}).catch(error => {
+  $('build-type').textContent = error.message;
+});
+
+// The extension origin shares this lock across floating windows.
+await navigator.locks.request('location-checker-run', {ifAvailable: true}, async lock => {
+  await load();
+  if (lock && interrupted()) await persist();
+  if (!lock) setStatus('另一个浮窗正在处理任务。');
+});
+renderSettings();
+render();
+document.body.hidden = false;
+ensureEngineReady().catch(() => {});
+notifyOverlay('location-checker:overlay-theme', {theme: document.documentElement.dataset.theme});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  const saved = changes[storageKey];
+  if (area !== 'local' || !saved || running) return;
+  restoreState(saved.newValue);
+  render();
+  if (!$('preferences').open) renderSettings();
+});

@@ -1,9 +1,35 @@
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel.setPanelBehavior({openPanelOnActionClick: true}).catch(console.error);
-});
-chrome.runtime.onStartup.addListener(() => {
-  chrome.sidePanel.setPanelBehavior({openPanelOnActionClick: true}).catch(console.error);
-});
+const pendingOverlays = new Map();
+const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
+const authorizationLifetime = 30_000;
+
 chrome.action.onClicked.addListener(tab => {
-  if (tab.windowId != null) chrome.sidePanel.open({windowId: tab.windowId}).catch(console.error);
+  if (tab.id == null || !tab.url?.startsWith('https://')) return;
+  chrome.scripting.executeScript({
+    target: {tabId: tab.id},
+    files: ['overlay.js'],
+  }).catch(error => console.warn('无法打开地点核验浮窗', error));
+});
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const tabId = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || tabId == null) return;
+
+  if (message?.type === 'location-checker:open-overlay' && sender.frameId === 0 && sender.url?.startsWith('https://')) {
+    const now = Date.now();
+    for (const [id, authorization] of pendingOverlays) {
+      if (authorization.expires <= now) pendingOverlays.delete(id);
+    }
+    const token = crypto.randomUUID();
+    pendingOverlays.set(tabId, {token, expires: now + authorizationLifetime});
+    respond(token);
+  }
+
+  if (message?.type === 'location-checker:claim-overlay' && sender.frameId > 0 &&
+      sender.origin === extensionOrigin && new URL(sender.url).pathname === '/panel.html') {
+    const authorization = pendingOverlays.get(tabId);
+    if (authorization?.token === message.token && authorization.expires > Date.now()) {
+      pendingOverlays.delete(tabId);
+      respond(true);
+    }
+  }
 });
