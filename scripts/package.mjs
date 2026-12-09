@@ -9,8 +9,12 @@ if (process.platform !== "win32") {
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
-const outputDir = resolve(projectRoot, "dist", packageJson.name);
-const zipPath = resolve(projectRoot, "dist", `${packageJson.name}-v${packageJson.version}.zip`);
+const { artifactName } = packageJson;
+if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
+  throw new Error("package.json artifactName must be a valid build directory name.");
+}
+const outputDir = resolve(projectRoot, "dist", artifactName);
+const zipPath = resolve(projectRoot, "dist", `${artifactName}-v${packageJson.version}.zip`);
 const meta = JSON.parse(await readFile(resolve(outputDir, "build-meta.json"), "utf8"));
 if (meta.schemaVersion !== 2 || meta.version !== packageJson.version || !meta.signature || !meta.coreApiUrl
   || !(Date.parse(meta.expiresAt) > Date.now())) {

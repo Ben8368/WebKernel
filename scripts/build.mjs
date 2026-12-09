@@ -7,11 +7,12 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
 const distDir = resolve(projectRoot, "dist");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
+const { artifactName } = packageJson;
 const isRelease = process.argv.includes("--release");
 const releaseLengthMs = 30 * 24 * 60 * 60 * 1000;
 
-if (!/^[a-z0-9][a-z0-9._-]*$/.test(packageJson.name)) {
-  throw new Error(`Invalid project name for build output: ${packageJson.name}`);
+if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
+  throw new Error("package.json artifactName must be a valid build directory name.");
 }
 if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version)
   || packageJson.version.split(".").some(part => Number(part) > 65535)
@@ -81,7 +82,7 @@ if (isRelease) {
   meta.signature = "";
 }
 
-const outputDir = resolve(distDir, packageJson.name);
+const outputDir = resolve(distDir, artifactName);
 const outputRelativePath = relative(distDir, outputDir);
 if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
   throw new Error("Build output must stay inside dist/.");
@@ -93,7 +94,7 @@ await cp(sourceDir, outputDir, { recursive: true });
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-console.log(`Built ${packageJson.name} ${packageJson.version}: ${relative(projectRoot, outputDir)}`);
+console.log(`Built ${artifactName} ${packageJson.version}: ${relative(projectRoot, outputDir)}`);
 if (isRelease) {
   console.log(`Published at: ${meta.releasedAt} (UTC)`);
   console.log(`Expires at: ${meta.expiresAt} (UTC)`);

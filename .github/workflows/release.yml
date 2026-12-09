@@ -36,8 +36,8 @@ jobs:
         run: |
           $release = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).release
           $project = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
-          $meta = Get-Content -Raw -LiteralPath "dist/$($project.name)/build-meta.json" | ConvertFrom-Json -DateKind String
-          $zip = "dist/$($project.name)-v$($project.version).zip"
+          $meta = Get-Content -Raw -LiteralPath "dist/$($project.artifactName)/build-meta.json" | ConvertFrom-Json -DateKind String
+          $zip = "dist/$($project.artifactName)-v$($project.version).zip"
           gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @(

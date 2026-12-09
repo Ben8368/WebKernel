@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -32,7 +32,7 @@ async function fixture(t) {
     },
     releasedAt: new Date(Date.now() - 3600000).toISOString(),
     writeEvent: event => writeFile(eventPath, JSON.stringify(event)),
-    output: join(root, "dist", packageJson.name),
+    output: join(root, "dist", "AutoOAI"),
   };
 }
 
@@ -51,6 +51,7 @@ test("release metadata is tied to the published release and is stable when rebui
   const result = run(copy, args);
   assert.equal(result.status, 0, result.stderr);
   const { signature, ...meta } = await readJson(join(copy.output, "build-meta.json"));
+  assert.equal(meta.projectName, "oai-ads-workflow");
   assert.equal(meta.releasedAt, copy.releasedAt);
   assert.equal(Date.parse(meta.expiresAt) - Date.parse(meta.releasedAt), 30 * 24 * 60 * 60 * 1000);
   assert.equal(meta.buildId, "github-release-42");
@@ -63,6 +64,12 @@ test("release metadata is tied to the published release and is stable when rebui
   const rebuild = run(copy, args);
   assert.equal(rebuild.status, 0, rebuild.stderr);
   assert.deepEqual(await readJson(join(copy.output, "build-meta.json")), { ...meta, signature });
+
+  if (process.platform === "win32") {
+    const packaging = run(copy, ["scripts/package.mjs"]);
+    assert.equal(packaging.status, 0, packaging.stderr);
+    assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["AutoOAI", `AutoOAI-v${packageJson.version}.zip`]);
+  }
 });
 
 test("development builds stay unsigned and draft, expired or mismatched releases cannot be packaged", async t => {
