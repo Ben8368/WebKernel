@@ -1,0 +1,47 @@
+name: Package Chrome extension
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chrome-release-${{ github.event.release.id }}
+
+jobs:
+  package:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - run: npm test
+      - name: Sign and package from the published release
+        run: npm run package
+        env:
+          CORE_API_URL: ${{ vars.CORE_API_URL }}
+          CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
+          BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
+      - name: Upload ZIP and report the lease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).release
+          $project = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          $meta = Get-Content -Raw -LiteralPath "dist/$($project.name)/build-meta.json" | ConvertFrom-Json -DateKind String
+          $zip = "dist/$($project.name)-v$($project.version).zip"
+          gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @(
+            "Version: $($meta.version)"
+            "Register this timestamp in core RELEASE_WINDOWS: $($meta.releasedAt)"
+            "Expires at: $($meta.expiresAt)"
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { generateKeyPairSync, verify } from "node:crypto";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+
+const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const chromeKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "oai-ads-mv3-test-"));
+  t.after(async () => {
+    assert.equal(dirname(root), resolve(tmpdir()));
+    await rm(root, { recursive: true, force: true });
+  });
+  for (const path of ["extension", "scripts", "package.json"]) {
+    await cp(new URL(`../${path}`, import.meta.url), join(root, path), { recursive: true });
+  }
+  const eventPath = join(root, "event.json");
+  return {
+    root,
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: "release",
+      GITHUB_EVENT_PATH: eventPath,
+      CORE_API_URL: "https://core.example.invalid",
+      BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64"),
+      CHROME_EXTENSION_PUBLIC_KEY_B64: chromeKey.export({ type: "spki", format: "der" }).toString("base64"),
+    },
+    releasedAt: new Date(Date.now() - 3600000).toISOString(),
+    writeEvent: event => writeFile(eventPath, JSON.stringify(event)),
+    output: join(root, "dist", packageJson.name),
+  };
+}
+
+const run = (fixture, args) => spawnSync(process.execPath, args, {
+  cwd: fixture.root, env: fixture.env, encoding: "utf8",
+});
+const readJson = async path => JSON.parse(await readFile(path, "utf8"));
+
+test("release metadata is tied to the published release and is stable when rebuilt", async t => {
+  const copy = await fixture(t);
+  await copy.writeEvent({
+    action: "published",
+    release: { id: 42, draft: false, prerelease: false, tag_name: `v${packageJson.version}`, published_at: copy.releasedAt },
+  });
+  const args = ["scripts/build.mjs", "--release"];
+  const result = run(copy, args);
+  assert.equal(result.status, 0, result.stderr);
+  const { signature, ...meta } = await readJson(join(copy.output, "build-meta.json"));
+  assert.equal(meta.releasedAt, copy.releasedAt);
+  assert.equal(Date.parse(meta.expiresAt) - Date.parse(meta.releasedAt), 30 * 24 * 60 * 60 * 1000);
+  assert.equal(meta.buildId, "github-release-42");
+  assert.ok(verify("RSA-SHA256", Buffer.from(JSON.stringify(meta)), publicKey, Buffer.from(signature, "base64")));
+  const manifest = await readJson(join(copy.output, "manifest.json"));
+  assert.equal(manifest.version, packageJson.version);
+  assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
+  assert.ok(manifest.host_permissions.includes("https://core.example.invalid/*"));
+
+  const rebuild = run(copy, args);
+  assert.equal(rebuild.status, 0, rebuild.stderr);
+  assert.deepEqual(await readJson(join(copy.output, "build-meta.json")), { ...meta, signature });
+});
+
+test("development builds stay unsigned and draft, expired or mismatched releases cannot be packaged", async t => {
+  const copy = await fixture(t);
+  const base = { id: 42, draft: false, prerelease: false, tag_name: `v${packageJson.version}`, published_at: copy.releasedAt };
+  const development = run(copy, ["scripts/build.mjs"]);
+  assert.equal(development.status, 0, development.stderr);
+  const meta = await readJson(join(copy.output, "build-meta.json"));
+  assert.equal(meta.signature, "");
+  assert.equal(meta.coreApiUrl, "");
+  for (const change of [{ draft: true }, { tag_name: "v999.0.0" }, { published_at: "2000-01-01T00:00:00.000Z" }]) {
+    await copy.writeEvent({ action: "published", release: { ...base, ...change } });
+    assert.equal(run(copy, ["scripts/build.mjs", "--release"]).status, 1);
+  }
+});

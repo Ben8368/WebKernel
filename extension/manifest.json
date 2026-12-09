@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "地点图片核验助手（小红书 → 豆包）",
+  "version": "0.1.0",
+  "description": "批量搜索地点，提取授权可用的前五张笔记封面，并使用豆包网页进行视觉核验。",
+  "minimum_chrome_version": "120",
+  "permissions": ["sidePanel", "storage", "scripting", "tabs"],
+  "host_permissions": [
+    "https://www.xiaohongshu.com/*",
+    "https://www.doubao.com/*",
+    "https://*.xhscdn.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "打开地点图片核验助手"},
+  "side_panel": {"default_path": "panel.html"}
+}

@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>地点图片核验助手</title><link rel="stylesheet" href="panel.css"></head><body>
+<header><span class="eyebrow">LOCATION CHECK / 0.1.0</span><h1>地点图片核验助手</h1><p>小红书 → 豆包 · 每个地点 5 张封面</p></header>
+<main>
+<section><h2>01 导入地点</h2><label for="file">Excel / CSV / TXT</label><input id="file" type="file" accept=".xlsx,.csv,.txt"><p class="hint">Excel 读取首个工作表；优先识别“地点”或“地址”列，否则读取第一列。</p><label for="places">或粘贴地点（每行一个）</label><textarea id="places" rows="4" placeholder="新加坡滨海湾金沙酒店&#10;新加坡鱼尾狮公园"></textarea><button id="add" class="secondary">加入队列</button></section>
+<section><h2>02 运行任务</h2><label class="check"><input type="checkbox" id="consent">我确认有权使用这些图片并允许将它们提交给豆包，且遵守两平台规则。</label><div class="buttons"><button id="login" class="secondary">打开两平台登录</button><button id="start">开始 / 继续</button><button id="pause" class="secondary" disabled>暂停</button></div><p class="hint">保持 Chrome 和此侧栏打开；自动顺序执行，失败即暂停，不绕过验证。</p><div id="status" role="status">就绪</div><progress id="progress" value="0" max="1"></progress><div id="stats" class="hint"></div></section>
+<section><h2>03 任务与结果</h2><div class="buttons"><button id="export" class="secondary">导出 CSV</button><button id="retry" class="secondary">重置待修复</button><button id="clear" class="danger">清空记录</button></div><div id="jobs"></div></section>
+<details><summary>高级设置 / 网页适配</summary><p class="hint">平台网页结构可能变化。填写 CSS 选择器；留空的可选项使用自动识别。仅在停止状态下修改。</p><div id="settings"></div><button id="save" class="secondary">保存设置</button><button id="defaults" class="secondary">恢复默认</button></details>
+<details><summary>使用限制与隐私</summary><p>仅处理公开地点或你获授权核验的场所。不要用于识别、跟踪个人或推断私人住址。扩展仅通过正常网页与获准的图片链接工作，不读取或导出账号 Cookie，不使用隐藏接口，不绕过访问控制。地点、来源和结果保存在本机 Chrome 扩展存储；图片会发送至豆包。AI 判断不是地点真实性证明。</p></details>
+</main><script type="module" src="panel.js"></script></body></html>

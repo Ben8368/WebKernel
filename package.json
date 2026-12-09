@@ -1,0 +1,11 @@
+{
+  "name": "oai-ads-workflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --release && node scripts/package.mjs",
+    "test": "node --test tests/*.test.js"
+  }
+}
