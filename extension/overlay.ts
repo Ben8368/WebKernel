@@ -125,7 +125,7 @@
       return;
     }
     const url = new URL(chrome.runtime.getURL('panel.html'));
-    url.hash = new URLSearchParams({token, theme: pageTheme()});
+    url.hash = new URLSearchParams({token, theme: pageTheme()}).toString();
     frame.src = url.href;
   }).catch(dispose);
 

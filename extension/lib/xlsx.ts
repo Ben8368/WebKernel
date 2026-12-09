@@ -19,7 +19,7 @@ export async function readXlsx(file) {
     if(e.method===8){const reader=new Blob([out]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();let chunks=[],total=0;while(true){const {value,done}=await reader.read();if(done)break;total+=value.length;if(total>30*1024*1024){await reader.cancel();throw Error('解压数据过大');}chunks.push(value);}out=new Uint8Array(await new Blob(chunks).arrayBuffer());}else if(e.method!==0)throw Error('不支持的 Excel 压缩方式');
     const doc=new DOMParser().parseFromString(decoder.decode(out),'application/xml');if(doc.querySelector('parsererror'))throw Error('损坏的 XML');return doc;
   }
-  const tags=(node,name)=>Array.from(node.getElementsByTagNameNS('*',name));
+  const tags=(node:Document|Element,name:string):Element[]=>Array.from(node.getElementsByTagNameNS('*',name));
   const book=await xml('xl/workbook.xml'),rels=await xml('xl/_rels/workbook.xml.rels'),sheet=tags(book,'sheet')[0];
   if(!sheet)return [];
   const rid=sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||sheet.getAttribute('r:id');

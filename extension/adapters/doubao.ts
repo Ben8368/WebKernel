@@ -1,5 +1,5 @@
 // The entire function is serialized by chrome.scripting.executeScript.
-export async function doubaoPage(action, config, payload={}) {
+export async function doubaoPage(action:string, config:any, payload:any={}) {
   if(location.hostname!=='www.doubao.com'||!location.pathname.startsWith('/chat'))return {error:'豆包未进入聊天页面'};
   const visible=e=>!!(e&&e.getBoundingClientRect().width&&e.getBoundingClientRect().height&&getComputedStyle(e).visibility!=='hidden');
   const all=(root,sel)=>[...root.querySelectorAll(sel)];

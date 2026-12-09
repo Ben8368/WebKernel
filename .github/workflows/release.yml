@@ -22,11 +22,12 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - run: npm ci
       - run: npm test
       - name: Sign and package from the published release
         run: npm run package
         env:
-          CORE_API_URL: ${{ vars.CORE_API_URL }}
+          CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
           CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
           BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
       - name: Upload ZIP and report the lease
@@ -42,6 +43,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @(
             "Version: $($meta.version)"
-            "Register this timestamp in core RELEASE_WINDOWS: $($meta.releasedAt)"
+            "Register this timestamp in core runtime-config.json releaseWindows[version]: $($meta.releasedAt)"
+            "Core runtime is downloaded from the signed GitHub Release."
             "Expires at: $($meta.expiresAt)"
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

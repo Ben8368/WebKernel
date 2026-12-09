@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCSV, placesFromRows, exportCSV, searchUrl, makeJobs } from '../extension/lib/workflow-data.js';
+import { parseCSV, placesFromRows, exportCSV, searchUrl, makeJobs } from '../extension/lib/workflow-data.ts';
 
 test('CSV header, quoted comma, and deduplication', () => {
   assert.deepEqual(placesFromRows(parseCSV('\uFEFF编号,地点\r\n1,"上海,外滩"\r\n2,东京塔\r\n3,东京塔')), ['上海,外滩', '东京塔']);

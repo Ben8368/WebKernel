@@ -16,7 +16,7 @@ if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(arti
 const outputDir = resolve(projectRoot, "dist", artifactName);
 const zipPath = resolve(projectRoot, "dist", `${artifactName}-v${packageJson.version}.zip`);
 const meta = JSON.parse(await readFile(resolve(outputDir, "build-meta.json"), "utf8"));
-if (meta.schemaVersion !== 2 || meta.version !== packageJson.version || !meta.signature || !meta.coreApiUrl
+if (meta.schemaVersion !== 3 || meta.version !== packageJson.version || !meta.signature
   || !(Date.parse(meta.expiresAt) > Date.now())) {
   throw new Error("A signed, unexpired release build is required before packaging.");
 }

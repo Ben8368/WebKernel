@@ -1,24 +1,7 @@
-# AutoOAI 0.1.0
+# AutoOAI Extension
 
-小红书公开搜索结果 → 前 5 张有效图文笔记封面 → 豆包多图视觉核验。关键提示词生成和回复解析由远程核心服务执行。
+This folder contains the TypeScript source and static assets for the MV3 extension. `npm run build` compiles the TypeScript entry points to JavaScript and copies only runtime assets into `dist/AutoOAI/`.
 
-## 安装
+Prompt generation and reply parsing run locally in the signed Rust/Wasm runtime distributed by the `oai-ads-workflow-core` GitHub Releases. The extension fetches the public runtime switch and latest stable release, verifies the RSA-signed manifest, validates the Wasm SHA-256 and ABI, then runs the module without Chrome API or network imports.
 
-1. 将 ZIP 解压到固定的本地目录。
-2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的 `AutoOAI` 文件夹。
-4. 固定「AutoOAI」。打开普通 HTTPS 网页，点击扩展图标，在右上角打开浮窗。再次点击图标、点击浮窗外部或按 Esc 可收起。
-5. 正式版本从 GitHub 发布时间起有效 30 天。到期后，请安装新的签名版本。更新时在原目录解压新版本，然后在 Chrome 扩展管理页点击重新加载。
-
-## 使用
-
-- 点击「打开两平台登录」，正常登录自己的小红书和豆包账户；首次登录或验证码由你自行处理。
-- 导入 XLSX、UTF-8 CSV、TXT，或粘贴地点（每行一个）。XLSX 读取首个工作表；队列上限为 500 个地点，单文件上限 20 MB。
-- 确认你拥有使用及传输图片的权限，并遵守平台规则后再开始任务。
-- 扩展按地点顺序搜索小红书，取前五个不同的有效图文笔记封面，提交给豆包进行地点核验。任务执行期间请保留启动浮窗的网页标签。
-- 「前五张」指五个不同笔记的封面，不包含笔记内页图片。找不到五张图片、检测到访问限制、上传状态不明或回复格式不符合要求时，任务会暂停。
-- 结果保存在本机，可在浮窗查看或导出 CSV。收起浮窗后任务继续运行。关闭网页标签或浏览器会中断运行。
-
-## 已知限制
-
-小红书和豆包的网页操作依赖当前页面结构，网站改版可能影响搜索、上传或回复读取。核心仓库未公开、核心服务不可用或版本到期时，核验任务会停止。AI 判断只能辅助筛选，不能证明图片的拍摄地点。请仅处理公开地点和你有权使用的图片。
+The unsigned development build is for UI inspection. A signed GitHub Release is required to use the core engine.
