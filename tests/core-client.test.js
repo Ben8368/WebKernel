@@ -29,7 +29,7 @@ test("public GitHub configuration gates every core API call", async t => {
     assert.equal(options.method, "POST");
     coreRequests.push(endpoint);
     switch (endpoint) {
-      case "/v1/status": return Response.json({ ready: true });
+      case "/v1/status": return Response.json({ ready: true, engineReady: true });
       case "/v1/prompt": return Response.json({ prompt: "test prompt" });
       case "/v1/parse": return Response.json({ results: [] });
       default: assert.fail(`Unexpected endpoint ${endpoint}`);

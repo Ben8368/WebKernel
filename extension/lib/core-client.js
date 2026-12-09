@@ -4,6 +4,7 @@ import { loadCoreConfig } from "./core-config.js";
 export async function assertCoreReady() {
   const result = await requestCore("status");
   if (result?.ready !== true) throw new Error("核心服务没有确认此版本可用。");
+  if (result?.engineReady !== true) throw new Error("核心算法未就绪或此版本未获授权。");
 }
 
 async function requestCore(endpoint, payload) {

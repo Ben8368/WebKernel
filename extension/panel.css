@@ -150,6 +150,15 @@ body {
   box-shadow: 0 0 0 3px var(--accent-fill);
   content: "";
 }
+.version-badge[data-state="checking"]::before {
+  background: var(--muted);
+  box-shadow: 0 0 0 3px var(--glass-line);
+}
+.version-badge[data-state="damaged"] { color: var(--danger); }
+.version-badge[data-state="damaged"]::before {
+  background: #ff5964;
+  box-shadow: 0 0 0 3px rgba(255, 89, 100, .2);
+}
 
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button { width: 27px; height: 27px; padding: 0; }
@@ -335,7 +344,7 @@ summary { cursor: pointer; font-weight: 600; }
   .topbar, .content-area, .statusbar { padding-inline: 10px; }
   .tabs { margin-inline: 10px; }
   .brand-copy h1 { font-size: 14px; }
-  .version-badge { display: none; }
+  .version-badge { gap: 5px; padding-inline: 7px; font-size: 9px; }
   .tag { flex-shrink: 1; }
 }
 

@@ -9,6 +9,22 @@ const defaults={card:'section.note-item, div.note-item',cover:'a.cover img, img.
 const fields={card:'小红书笔记卡片',cover:'小红书卡片封面',editor:'豆包输入框',send:'豆包发送按钮',composer:'豆包输入区容器（可选）',attachments:'豆包单张附件预览（可选）',reply:'豆包回复区域',delay:'地点间隔（秒，至少 8）',timeout:'回复超时（秒，60–600）'};
 let jobs=[],config={...defaults},running=false,stop=false,searchTab=null;
 const setStatus=message=>{$('status').textContent=message;};
+function setEngineStatus(state, message, detail='') {
+  const badge = $('engine-badge');
+  badge.dataset.state = state;
+  badge.textContent = message;
+  badge.title = detail || message;
+}
+async function ensureEngineReady() {
+  setEngineStatus('checking', '引擎检查中', '正在检查 core 授权和核心算法');
+  try {
+    await assertCoreReady();
+    setEngineStatus('ready', '引擎就绪', 'core 已授权，核心算法检查通过');
+  } catch (error) {
+    setEngineStatus('damaged', '引擎损坏', error.message || String(error));
+    throw error;
+  }
+}
 const storageKey='locationChecker_v1';
 async function persist(){await chrome.storage.local.set({[storageKey]:{jobs,config,searchTab}});}
 function restoreState(saved) {
@@ -158,7 +174,7 @@ async function runJob(j) {
   j.token = 'LC' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 
   await phase(j, '检查版本与核心仓库');
-  await assertCoreReady();
+  await ensureEngineReady();
   await phase(j, '搜索小红书');
   const tab = await openSearch(j.place);
   let last = '', stable = 0;
@@ -220,7 +236,7 @@ async function runJob(j) {
   }, 20000, '发送准备');
 
   await phase(j, '检查发送授权');
-  await assertCoreReady();
+  await ensureEngineReady();
   // Persist the transition before clicking so recovery can distinguish a possible send.
   await phase(j, 'sending');
   const sent = await ai(aiTab.id, 'send', { token: j.token });
@@ -250,7 +266,7 @@ async function runJob(j) {
   }
 }
 $("start").onclick=()=>guard(async()=>{if(!$('consent').checked)throw Error('请确认图片使用及提交授权');if(!jobs.some(j=>j.status==='pending'))throw Error('没有待处理地点');running=true;stop=false;render();try{for(const j of jobs.filter(j=>j.status==='pending')){if(stop)break;try{await runJob(j);}catch(e){j.status=['sending','reply'].includes(j.phase)?'uncertain':'failed';j.error=e.message||String(e);await persist();render();setStatus(`已暂停：${j.place}\n${j.error}`);break;}if(jobs.some(x=>x.status==='pending')){setStatus(`当前地点已完成，下一个地点将在 ${config.delay} 秒后开始`);for(let i=0;i<config.delay&&!stop;i++)await sleep(1000);}}if(!jobs.some(j=>j.status==='pending')&&jobs.every(j=>j.status==='done'))setStatus('全部地点已核验完成');else if(stop)setStatus('已暂停；可继续待处理任务。');}finally{running=false;stop=false;render();}});
-async function recover(id){const j=jobs.find(x=>x.id===id);if(!j||j.status!=='uncertain')return;await assertCoreReady();running=true;stop=false;render();try{let tab;try{tab=await chrome.tabs.get(j.aiTab);if(!tab.url.startsWith('https://www.doubao.com/chat'))tab=null;}catch{}if(!tab){if(!j.aiUrl||new URL(j.aiUrl).pathname.replace(/\/$/,'')==='/chat')throw Error('原会话标签已关闭且无专属会话地址，请人工核对');tab=await chrome.tabs.create({url:j.aiUrl,active:true});}await waitTab(tab.id,'www.doubao.com');setStatus('只读取已有回复，不发送新消息');j.results=await readReply(j,tab.id,Math.min(60000,config.timeout*1000));j.status='done';j.error='';j.phase='';await persist();setStatus('已恢复回复');}catch(e){j.error=e.message;await persist();setStatus('未能恢复：'+e.message);}finally{running=false;stop=false;render();}}
+async function recover(id){const j=jobs.find(x=>x.id===id);if(!j||j.status!=='uncertain')return;await ensureEngineReady();running=true;stop=false;render();try{let tab;try{tab=await chrome.tabs.get(j.aiTab);if(!tab.url.startsWith('https://www.doubao.com/chat'))tab=null;}catch{}if(!tab){if(!j.aiUrl||new URL(j.aiUrl).pathname.replace(/\/$/,'')==='/chat')throw Error('原会话标签已关闭且无专属会话地址，请人工核对');tab=await chrome.tabs.create({url:j.aiUrl,active:true});}await waitTab(tab.id,'www.doubao.com');setStatus('只读取已有回复，不发送新消息');j.results=await readReply(j,tab.id,Math.min(60000,config.timeout*1000));j.status='done';j.error='';j.phase='';await persist();setStatus('已恢复回复');}catch(e){j.error=e.message;await persist();setStatus('未能恢复：'+e.message);}finally{running=false;stop=false;render();}}
 const tabs = [...document.querySelectorAll('.tab')];
 function selectTab(active, {focus = false} = {}) {
   for (const tab of tabs) {
@@ -331,7 +347,8 @@ window.addEventListener('message', event => {
 
 const version = chrome.runtime.getManifest().version;
 $('build-version').textContent = version;
-$('version-badge').textContent = `v${version}`;
+$('status').textContent = `v${version}`;
+$('status').title = `扩展版本 ${version}`;
 getBuildMetadata().then(meta => {
   $('build-type').textContent = meta.signature ? '签名发布版' : '未签名开发版';
   if (meta.expiresAt) {
@@ -352,6 +369,7 @@ await navigator.locks.request('location-checker-run', {ifAvailable: true}, async
 renderSettings();
 render();
 document.body.hidden = false;
+ensureEngineReady().catch(() => {});
 notifyOverlay('location-checker:overlay-theme', {theme: document.documentElement.dataset.theme});
 
 chrome.storage.onChanged.addListener((changes, area) => {
