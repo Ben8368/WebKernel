@@ -1,6 +1,6 @@
 const configUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json';
 
-function compareVersions(left: string, right: string): number {
+export function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number), b = right.split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
   return 0;

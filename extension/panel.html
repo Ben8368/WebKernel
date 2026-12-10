@@ -13,7 +13,7 @@
         <img src="icons/icon48.png" alt="">
         <div class="brand-copy">
           <h1>AutoOAI</h1>
-          <p>OpenAI Ads Workflow</p>
+          <p>地点核验</p>
         </div>
       </div>
       <div class="window-controls">
@@ -109,13 +109,14 @@
       <dl class="build-info">
         <dt>扩展版本</dt><dd id="build-version">读取中</dd>
         <dt>构建类型</dt><dd id="build-type">读取中</dd>
+        <dt id="build-release-label" hidden>发布时间</dt><dd id="build-release" hidden></dd>
         <dt id="build-expiry-label" hidden>有效至</dt><dd id="build-expiry" hidden></dd>
       </dl>
     </details>
     <details class="glass-card">
       <summary>使用限制与隐私</summary>
       <p class="hint">仅处理公开地点或你获授权核验的场所。请勿用于识别、跟踪个人或推断私人住址。</p>
-      <p class="hint">地点、来源和结果保存在 Chrome 扩展存储。图片会提交给豆包，地点及豆包回复会发送到核心服务。扩展通过正常网页与获准的图片链接工作，无需提供 Cookie 或密码。AI 判断仅供筛选参考。</p>
+      <p class="hint">地点、图片来源和核验结果保存在此浏览器的扩展存储中。地点会作为搜索词提交给小红书，并随提示词和图片提交给豆包。扩展从 GitHub 获取运行配置和签名内核，在浏览器中生成提示词并解析豆包回复。AI 判断仅供筛选参考。</p>
     </details>
   </dialog>
   <dialog id="confirmation" class="preferences" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">

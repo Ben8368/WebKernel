@@ -41,7 +41,7 @@
 
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
-- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 只在发布构建中使用；Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID；Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
+- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
 - 未签名的开发构建只用于查看界面，不能运行核验任务。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 

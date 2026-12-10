@@ -5,14 +5,28 @@ on:
     types: [published]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: chrome-release-${{ github.event.release.id }}
 
 jobs:
-  package:
+  verify-tag:
     if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a release tag pointing to main history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status')"
+          [[ "$status" = ahead || "$status" = identical ]]
+  package:
+    needs: verify-tag
+    environment: release
+    permissions:
+      contents: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -20,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "22.24.0"
           package-manager-cache: false
       - run: npm ci
       - run: npm test
@@ -41,9 +55,12 @@ jobs:
           $zip = "dist/$($project.artifactName)-v$($project.version).zip"
           gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hongKong = [TimeZoneInfo]::FindSystemTimeZoneById('Asia/Hong_Kong')
+          $released = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.releasedAt), $hongKong)
+          $expires = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.expiresAt), $hongKong)
           @(
-            "Version: $($meta.version)"
-            "Register this timestamp in core runtime-config.json releaseWindows[version]: $($meta.releasedAt)"
-            "Core runtime is downloaded from the signed GitHub Release."
-            "Expires at: $($meta.expiresAt)"
+            "版本 $($meta.version)"
+            "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
+            "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
+            "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json releaseWindows[version]。"
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

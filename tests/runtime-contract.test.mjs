@@ -70,6 +70,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
     releaseWindows: { ...config.releaseWindows, [version]: releasedAt },
   };
   let networkDown = false;
+  let untrustedAsset;
   let corruptSignature = true;
   let corruptWasm = false;
   t.mock.method(globalThis, "fetch", async url => {
@@ -83,12 +84,24 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
       : Buffer.from(files.get(url));
     if (url.endsWith(".wasm") && corruptWasm) bytes[bytes.length - 1] ^= 1;
     const response = new Response(bytes);
-    Object.defineProperty(response, "url", { value: url });
+    const asset = url.startsWith(`${root}/`) && url.split("/").at(-1);
+    const source = asset
+      ? (asset === untrustedAsset ? "https://example.test" : "https://release-assets.githubusercontent.com")
+      : null;
+    Object.defineProperty(response, "url", { value: source ? `${source}/${asset}` : url });
     return response;
   });
 
+  untrustedAsset = "runtime-manifest.json";
+  await assert.rejects(assertCoreReady(), /运行清单下载失败或来源无效/);
+  untrustedAsset = "runtime-manifest.sig";
+  await assert.rejects(assertCoreReady(), /运行清单签名下载失败或来源无效/);
+  untrustedAsset = undefined;
   await assert.rejects(assertCoreReady(), /签名无效/);
   corruptSignature = false;
+  untrustedAsset = "core.wasm";
+  await assert.rejects(assertCoreReady(), /Wasm 下载来源无效/);
+  untrustedAsset = undefined;
   corruptWasm = true;
   await assert.rejects(assertCoreReady(), /SHA-256 校验失败/);
   corruptWasm = false;
