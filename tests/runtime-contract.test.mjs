@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { assertCoreReady, getCorePrompt, parseCoreReply } from "../extension/lib/core-client";
+
+test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
+  const core = resolve(process.env.CORE_WORKSPACE);
+  const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const json = async path => JSON.parse(await readFile(path, "utf8"));
+  const { version } = await json("package.json");
+  const config = await json(join(core, "runtime-config.json"));
+  const cargo = await readFile(join(core, "Cargo.toml"), "utf8");
+  const coreVersion = cargo.match(/^version\s*=\s*"([\d.]+)"/m)[1];
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const publicKeyB64 = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const privateKeyB64 = Buffer.from(privateKey.export({ format: "pem", type: "pkcs8" })).toString("base64");
+  const eventPath = join(tmp, "release.json");
+  const releasedAt = new Date(Date.now() - 60_000).toISOString();
+  const writeEvent = tag => writeFile(eventPath, JSON.stringify({
+    action: "published",
+    release: { id: 42, draft: false, prerelease: false, tag_name: tag, published_at: releasedAt },
+  }));
+  await writeEvent(`v${coreVersion}`);
+  execFileSync(process.execPath, ["scripts/build-runtime.mjs"], {
+    cwd: core,
+    env: {
+      ...process.env,
+      GITHUB_EVENT_PATH: eventPath,
+      CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64: privateKeyB64,
+    },
+  });
+  await writeEvent(`v${version}`);
+  execFileSync(process.execPath, ["scripts/build.mjs", "--release"], {
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: "release",
+      GITHUB_EVENT_PATH: eventPath,
+      BUILD_SIGNING_PRIVATE_KEY_B64: privateKeyB64,
+      CORE_RUNTIME_PUBLIC_KEY_B64: publicKeyB64,
+      CHROME_EXTENSION_PUBLIC_KEY_B64: publicKeyB64,
+    },
+  });
+
+  globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__ = publicKeyB64;
+  globalThis.__BUILD_SIGNING_PUBLIC_KEY_B64__ = publicKeyB64;
+  const metaUrl = "chrome-extension://fixture/build-meta.json";
+  globalThis.chrome = {
+    runtime: { getManifest: () => ({ version }), getURL: () => metaUrl },
+  };
+  t.after(() => {
+    delete globalThis.chrome;
+    delete globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__;
+    delete globalThis.__BUILD_SIGNING_PUBLIC_KEY_B64__;
+  });
+
+  const root = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/v${coreVersion}`;
+  const configUrl = "https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json";
+  const files = new Map([[metaUrl, await readFile("dist/AutoOAI/build-meta.json")]]);
+  for (const asset of ["core.wasm", "runtime-manifest.json", "runtime-manifest.sig"]) {
+    files.set(`${root}/${asset}`, await readFile(join(core, "dist", asset)));
+  }
+  const activeConfig = {
+    ...config,
+    latestCoreVersion: coreVersion,
+    releaseWindows: { ...config.releaseWindows, [version]: releasedAt },
+  };
+  let networkDown = false;
+  let corruptSignature = true;
+  let corruptWasm = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === configUrl) {
+      if (networkDown) throw new TypeError("network unavailable");
+      return Response.json(activeConfig);
+    }
+    assert.ok(files.has(url), `Unexpected request for ${url}`);
+    const bytes = url.endsWith(".sig") && corruptSignature
+      ? Buffer.from("bad-signature")
+      : Buffer.from(files.get(url));
+    if (url.endsWith(".wasm") && corruptWasm) bytes[bytes.length - 1] ^= 1;
+    const response = new Response(bytes);
+    Object.defineProperty(response, "url", { value: url });
+    return response;
+  });
+
+  await assert.rejects(assertCoreReady(), /签名无效/);
+  corruptSignature = false;
+  corruptWasm = true;
+  await assert.rejects(assertCoreReady(), /SHA-256 校验失败/);
+  corruptWasm = false;
+  await assertCoreReady();
+
+  const token = "LC01234567890123456789";
+  assert.ok((await getCorePrompt("上海", token)).includes(`END_${token}`));
+  const images = [5, 4, 3, 2, 1].map(index => ({
+    index, result: "无法确定", confidence: "低", reason: "待核验",
+  }));
+  const reply = JSON.stringify({ task: token, images });
+  assert.deepEqual(await parseCoreReply(`${reply}\nEND_${token}`, token), images.toReversed());
+  assert.equal(await parseCoreReply(reply, token), null);
+  networkDown = true;
+  await assert.rejects(assertCoreReady(), /无法从 GitHub 读取/);
+});
