@@ -64,7 +64,9 @@ test("release metadata is tied to the published release and is stable when rebui
   const manifest = await readJson(join(copy.output, "manifest.json"));
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
-  assert.ok(manifest.host_permissions.includes("https://github.com/*"));
+  assert.deepEqual(manifest.permissions, ["storage", "tabs", "downloads", "system.cpu", "system.memory", "system.storage"]);
+  assert.equal(manifest.optional_host_permissions, undefined);
+  assert.equal(manifest.web_accessible_resources, undefined);
 
   const rebuild = run(copy, args);
   assert.equal(rebuild.status, 0, rebuild.stderr);
@@ -76,7 +78,12 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["AutoOAI", archive]);
   const entries = unzipSync(await readFile(join(copy.root, "dist", archive)));
   assert.ok(entries["AutoOAI/manifest.json"]);
-  assert.ok(entries["AutoOAI/panel-entry.js"]);
+  for (const file of ["workspace.html", "workspace.js", "workspace.css", "archive-worker.js"]) {
+    assert.ok(entries[`AutoOAI/${file}`]);
+  }
+  assert.equal(entries["AutoOAI/panel-entry.js"], undefined);
+  assert.equal(entries["AutoOAI/panel.html"], undefined);
+  assert.equal(entries["AutoOAI/overlay.js"], undefined);
   assert.ok(!Object.keys(entries).some(path => /\/(?:adapters|lib)\//.test(path)));
   assert.equal(entries["AutoOAI/README.md"], undefined);
   assert.equal(entries["AutoOAI/example.csv"], undefined);

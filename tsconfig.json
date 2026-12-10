@@ -3,6 +3,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "paths": {
+      "unas-src/*": ["./extension/unas/src/*"],
+      "#contracts": ["./extension/unas/contracts/index.ts"]
+    },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["chrome"],
     "allowJs": false,
@@ -10,5 +15,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["extension/**/*.ts"]
+  "include": ["extension/**/*.ts", "extension/**/*.tsx"]
 }

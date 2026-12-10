@@ -1,52 +1,32 @@
-const pendingOverlays = new Map();
-const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
-const authorizationLifetime = 30_000;
+import {downloadRoute} from './unas/src/platform/extension/handlers/downloads';
+import {linkRoute} from './unas/src/platform/extension/handlers/links';
+import {extensionApi} from './unas/src/platform/extension/extensionPlatform';
 
-chrome.action.onClicked.addListener(tab => {
-  if (tab.id == null) return;
-  if (!tab.url?.startsWith('https://')) {
-    openPanelTab();
+const workspaceUrl = chrome.runtime.getURL('workspace.html');
+
+async function openWorkspace() {
+  const tabs = await chrome.tabs.query({});
+  const workspace = tabs.find(tab => [tab.url, tab.pendingUrl].some(url => url?.split('#')[0] === workspaceUrl));
+  if (!workspace) {
+    await chrome.tabs.create({url: workspaceUrl});
     return;
   }
-  chrome.scripting.executeScript({
-    target: {tabId: tab.id},
-    files: ['overlay.js'],
-  }).catch(error => {
-    console.warn('无法打开地点核验浮窗，改为打开独立页面', error);
-    openPanelTab();
-  });
-});
-
-function openPanelTab() {
-  return chrome.tabs.create({url: chrome.runtime.getURL('panel.html')})
-    .catch(error => console.warn('无法打开 AutoOAI 独立页面', error));
+  await chrome.tabs.update(workspace.id, {active: true});
+  await chrome.windows.update(workspace.windowId, {focused: true});
 }
 
+chrome.action.onClicked.addListener(() => {
+  navigator.locks.request('auto-oai-open-workspace', openWorkspace)
+    .catch(error => console.warn('无法打开 AutoOAI 工作台', error));
+});
+
+const routes = [downloadRoute, linkRoute];
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  const tabId = sender.tab?.id;
-  if (sender.id !== chrome.runtime.id || tabId == null) return;
-
-  if (message?.type === 'location-checker:open-panel-tab' && sender.frameId === 0 && sender.url?.startsWith('https://')) {
-    openPanelTab();
-    return;
-  }
-
-  if (message?.type === 'location-checker:open-overlay' && sender.frameId === 0 && sender.url?.startsWith('https://')) {
-    const now = Date.now();
-    for (const [id, authorization] of pendingOverlays) {
-      if (authorization.expires <= now) pendingOverlays.delete(id);
-    }
-    const token = crypto.randomUUID();
-    pendingOverlays.set(tabId, {token, expires: now + authorizationLifetime});
-    respond(token);
-  }
-
-  if (message?.type === 'location-checker:claim-overlay' && sender.frameId > 0 &&
-      sender.origin === extensionOrigin && new URL(sender.url).pathname === '/panel.html') {
-    const authorization = pendingOverlays.get(tabId);
-    if (authorization?.token === message.token && authorization.expires > Date.now()) {
-      pendingOverlays.delete(tabId);
-      respond({tabId});
-    }
-  }
+  const route = routes.find(candidate =>
+    candidate.matches(message) && candidate.authorize(sender, chrome.runtime.id, message));
+  if (!route) return;
+  Promise.resolve(route.handle(message, sender, extensionApi().runtime)).then(respond, () => {
+    respond({ok: false, error: '工作台操作失败。'});
+  });
+  return true;
 });

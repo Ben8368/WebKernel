@@ -2,32 +2,16 @@
   "manifest_version": 3,
   "name": "AutoOAI",
   "version": "0.1.0",
-  "description": "根据小红书笔记封面和豆包视觉分析核验地点，支持在本地查看和导出结果。",
+  "description": "OpenAI Ads Workflow",
   "minimum_chrome_version": "120",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
-  "permissions": ["activeTab", "storage", "scripting", "tabs"],
-  "host_permissions": [
-    "https://www.xiaohongshu.com/*",
-    "https://www.doubao.com/*",
-    "https://*.xhscdn.com/*",
-    "https://*.xiaohongshu.com/*",
-    "https://raw.githubusercontent.com/*",
-    "https://github.com/*",
-    "https://release-assets.githubusercontent.com/*"
-  ],
+  "permissions": ["storage", "tabs", "downloads", "system.cpu", "system.memory", "system.storage"],
   "background": {"service_worker": "background.js"},
   "action": {
     "default_title": "打开 AutoOAI",
     "default_icon": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}
   },
-  "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
-  "web_accessible_resources": [
-    {
-      "resources": ["panel.html"],
-      "matches": ["https://*/*"],
-      "use_dynamic_url": true
-    }
-  ]
+  "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}
 }

@@ -2,6 +2,6 @@
 
 本目录是 MV3 扩展的 TypeScript 源码和静态资源。`npm run build` 将 TypeScript 入口编译为 JavaScript，并只把运行所需的资源复制到 `dist/AutoOAI/`。
 
-提示词生成和回复解析在本地运行的签名 Rust/Wasm 运行时中完成，运行时由 `oai-ads-workflow-core` 的 GitHub Releases 分发。扩展读取公开运行开关和对应版本的 Release，验证 RSA 签名的运行清单，校验 Wasm 的 SHA-256 与 ABI，然后在不提供任何 Chrome API 或网络 import 的情况下运行该模块。
+独立工作台的桌面外壳、下载 APP、文件管理 APP 与共享资源来自 uNAS 提交 `c169bf06885e4e6d5d7ec449d9ca3a9acf8b1420`，集中存放在 `unas/`。扩展图标激活 `workspace.html`。
 
-未签名的开发构建仅用于查看界面；使用核心引擎需要安装 GitHub Release 提供的签名版本。
+原地点核验和 Core 客户端源码供后续接入。工作台构建产物使用 uNAS 前端入口。

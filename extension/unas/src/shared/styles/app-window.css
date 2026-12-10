@@ -1,0 +1,45 @@
+:root {
+  --app-window-min-width: 760px;
+  --app-window-min-height: 520px;
+  --app-window-radius: var(--window-radius-window);
+  --app-window-header-height: 50px;
+  --app-window-header-padding-x: var(--window-space-4);
+  --app-window-brand-gap: var(--window-space-3);
+  --app-window-brand-icon-size: 26px;
+  --app-window-brand-icon-radius: 7px;
+  --app-window-title-font-size: 14px;
+  --app-window-control-gap: var(--window-space-2);
+  --app-window-control-size: var(--window-control-height);
+  --app-window-control-radius: var(--window-radius-control);
+  --app-window-control-icon-size: 14px;
+}
+
+.mt-app-loading {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  place-items: center;
+  color: var(--color-text);
+  background: var(--color-content);
+  font-size: 13px;
+}
+
+.mt-app-loading--fullscreen {
+  min-height: 100vh;
+}
+
+.mt-app-load-error {
+  align-content: center;
+  gap: 10px;
+}
+
+.mt-app-load-error button {
+  min-height: 32px;
+  border: 1px solid rgba(124, 179, 255, .36);
+  border-radius: 8px;
+  background: rgba(47, 125, 255, .18);
+  color: #e2e8f0;
+  padding: 0 12px;
+  cursor: pointer;
+}
