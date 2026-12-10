@@ -68,7 +68,7 @@
     if (!host.isConnected) dispose();
   });
   const timeout = setTimeout(() => {
-    if (!ready) chrome.runtime.sendMessage({type: 'location-checker:open-panel-tab'}).catch(() => {});
+    if (!ready && visible) chrome.runtime.sendMessage({type: 'location-checker:open-panel-tab'}).catch(() => {});
     dispose();
   }, 10_000);
 
