@@ -12,7 +12,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const json = async path => JSON.parse(await readFile(path, "utf8"));
-  const { version } = await json("package.json");
+  const { artifactName, version } = await json("package.json");
   const config = await json(join(core, "runtime-config.json"));
   const cargo = await readFile(join(core, "Cargo.toml"), "utf8");
   const coreVersion = cargo.match(/^version\s*=\s*"([\d.]+)"/m)[1];
@@ -60,7 +60,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
 
   const root = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/v${coreVersion}`;
   const configUrl = "https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json";
-  const files = new Map([[metaUrl, await readFile("dist/AutoOAI/build-meta.json")]]);
+  const files = new Map([[metaUrl, await readFile(join("dist", artifactName, "build-meta.json"))]]);
   for (const asset of ["core.wasm", "runtime-manifest.json", "runtime-manifest.sig"]) {
     files.set(`${root}/${asset}`, await readFile(join(core, "dist", asset)));
   }
