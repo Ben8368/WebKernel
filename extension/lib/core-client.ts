@@ -1,4 +1,4 @@
-import { loadCoreConfig } from './core-config';
+import { compareVersions, loadCoreConfig } from './core-config';
 import { getReleaseMetadata } from './build-metadata';
 
 declare const __CORE_RUNTIME_PUBLIC_KEY_B64__: string;
@@ -8,6 +8,16 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const decodeBase64 = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0));
 let runtimeCache: { exports: any; wasmHash: string; coreVersion: string } | undefined;
+
+export function isRuntimeAssetSource(source: string): boolean {
+  try {
+    const url = new URL(source);
+    return url.protocol === 'https:' && !url.username && !url.password
+      && (url.origin === 'https://github.com' || url.origin === 'https://release-assets.githubusercontent.com');
+  } catch {
+    return false;
+  }
+}
 
 async function readLimited(response: Response, limit: number, message: string): Promise<ArrayBuffer> {
   const declared = Number(response.headers.get('content-length'));
@@ -31,12 +41,6 @@ async function readLimited(response: Response, limit: number, message: string): 
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return buffer;
-}
-
-function compareVersions(left: string, right: string): number {
-  const a = left.split('.').map(Number), b = right.split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
-  return 0;
 }
 
 async function verifyManifest(manifestBytes: ArrayBuffer, signature: string): Promise<boolean> {
@@ -63,13 +67,11 @@ async function instantiateCore(coreVersion: string): Promise<any> {
   const tagName = `v${coreVersion}`;
   const manifestUrl = `https://github.com/${repository}/releases/download/${tagName}/runtime-manifest.json`;
   const manifestResponse = await fetch(manifestUrl, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(12000) });
-  if (!manifestResponse.ok || !new URL(manifestResponse.url).hostname.endsWith('githubusercontent.com')
-    && new URL(manifestResponse.url).hostname !== 'github.com') throw new Error('Core 运行清单下载失败或来源无效。');
+  if (!manifestResponse.ok || !isRuntimeAssetSource(manifestResponse.url)) throw new Error('Core 运行清单下载失败或来源无效。');
   const manifestBytes = await readLimited(manifestResponse, 64 * 1024, 'Core 运行清单超过大小限制或不可读取。');
   const signatureUrl = `https://github.com/${repository}/releases/download/${tagName}/runtime-manifest.sig`;
   const signatureResponse = await fetch(signatureUrl, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(12000) });
-  if (!signatureResponse.ok || !new URL(signatureResponse.url).hostname.endsWith('githubusercontent.com')
-    && new URL(signatureResponse.url).hostname !== 'github.com') throw new Error('Core 运行清单签名下载失败或来源无效。');
+  if (!signatureResponse.ok || !isRuntimeAssetSource(signatureResponse.url)) throw new Error('Core 运行清单签名下载失败或来源无效。');
   const signatureBytes = await readLimited(signatureResponse, 2048, 'Core 运行清单签名超过大小限制。');
   const signature = decoder.decode(signatureBytes);
   if (!await verifyManifest(manifestBytes, signature)) throw new Error('Core 运行清单签名无效。');
@@ -83,6 +85,7 @@ async function instantiateCore(coreVersion: string): Promise<any> {
   }
   const wasmResponse = await fetch(manifest.wasm.url, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
   if (!wasmResponse.ok) throw new Error(`Core Wasm 下载失败 (HTTP ${wasmResponse.status})。`);
+  if (!isRuntimeAssetSource(wasmResponse.url)) throw new Error('Core Wasm 下载来源无效。');
   const wasm = await readLimited(wasmResponse, manifest.wasm.size, 'Core Wasm 超过清单大小或不可读取。');
   if (wasm.byteLength !== manifest.wasm.size || wasm.byteLength > 20 * 1024 * 1024) throw new Error('Core Wasm 大小校验失败。');
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))].map(x => x.toString(16).padStart(2, '0')).join('');

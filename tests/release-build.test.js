@@ -5,6 +5,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { unzipSync } from "fflate";
 
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -51,6 +52,8 @@ test("release metadata is tied to the published release and is stable when rebui
   const args = ["scripts/build.mjs", "--release"];
   const result = run(copy, args);
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /发布时间 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 香港时间 \(UTC\+8\)/);
+  assert.match(result.stdout, /授权到期 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 香港时间 \(UTC\+8\)/);
   const { signature, ...meta } = await readJson(join(copy.output, "build-meta.json"));
   assert.equal(meta.schemaVersion, 3);
   assert.equal(meta.projectName, "oai-ads-workflow");
@@ -67,11 +70,16 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.equal(rebuild.status, 0, rebuild.stderr);
   assert.deepEqual(await readJson(join(copy.output, "build-meta.json")), { ...meta, signature });
 
-  if (process.platform === "win32") {
-    const packaging = run(copy, ["scripts/package.mjs"]);
-    assert.equal(packaging.status, 0, packaging.stderr);
-    assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["AutoOAI", `AutoOAI-v${packageJson.version}.zip`]);
-  }
+  const packaging = run(copy, ["scripts/package.mjs"]);
+  assert.equal(packaging.status, 0, packaging.stderr);
+  const archive = `AutoOAI-v${packageJson.version}.zip`;
+  assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["AutoOAI", archive]);
+  const entries = unzipSync(await readFile(join(copy.root, "dist", archive)));
+  assert.ok(entries["AutoOAI/manifest.json"]);
+  assert.ok(entries["AutoOAI/panel-entry.js"]);
+  assert.ok(!Object.keys(entries).some(path => /\/(?:adapters|lib)\//.test(path)));
+  assert.equal(entries["AutoOAI/README.md"], undefined);
+  assert.equal(entries["AutoOAI/example.csv"], undefined);
 });
 
 test("development builds stay unsigned and draft, expired or mismatched releases cannot be packaged", async t => {

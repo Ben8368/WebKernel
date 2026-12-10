@@ -82,6 +82,9 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(255, 255, 255, .05);
   backdrop-filter: none;
 }
+.embedded[data-theme="light"] .app-window {
+  background: rgba(246, 251, 252, .92);
+}
 .app-window::before {
   position: absolute;
   inset: 0;

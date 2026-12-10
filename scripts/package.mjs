@@ -1,11 +1,7 @@
-import { spawn } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-
-if (process.platform !== "win32") {
-  throw new Error("ZIP packaging currently uses Windows PowerShell Compress-Archive.");
-}
+import { zipSync } from "fflate";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
@@ -20,20 +16,12 @@ if (meta.schemaVersion !== 3 || meta.version !== packageJson.version || !meta.si
   || !(Date.parse(meta.expiresAt) > Date.now())) {
   throw new Error("A signed, unexpired release build is required before packaging.");
 }
-const psQuote = (value) => `'${value.replaceAll("'", "''")}'`;
-const command = `$ErrorActionPreference = 'Stop'; Compress-Archive -Path ${psQuote(outputDir)} -DestinationPath ${psQuote(zipPath)} -Force`;
-
-await rm(zipPath, { force: true });
-await new Promise((resolvePromise, rejectPromise) => {
-  const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], {
-    cwd: projectRoot,
-    stdio: "inherit",
-  });
-  child.once("error", rejectPromise);
-  child.once("exit", (code) => {
-    if (code === 0) resolvePromise();
-    else rejectPromise(new Error(`PowerShell ZIP packaging failed with exit code ${code}.`));
-  });
-});
+const entries = await readdir(outputDir, { recursive: true, withFileTypes: true });
+const paths = entries.filter(entry => entry.isFile())
+  .map(entry => relative(outputDir, resolve(entry.parentPath, entry.name))).sort();
+const files = await Promise.all(paths.map(async path => [
+  `${artifactName}/${path.split(sep).join("/")}`, await readFile(resolve(outputDir, path)),
+]));
+await writeFile(zipPath, zipSync(Object.fromEntries(files), { mtime: new Date(meta.releasedAt) }));
 
 console.log(`Packaged Chrome extension: ${zipPath}`);

@@ -20,7 +20,7 @@ Chrome MV3 扩展：按地点搜索小红书公开结果，取前 5 张有效图
 ## 使用
 
 - 点击「打开两平台登录」，在自己的小红书和豆包账号中正常登录；首次登录或验证码需自行处理。
-- 导入 XLSX、UTF-8 CSV、TXT，或直接粘贴地点（每行一个）。XLSX 只读取第一个工作表；最多 500 个地点，单个文件不超过 20 MB。
+- 导入 XLSX、UTF-8 CSV、UTF-8 TXT，或直接粘贴地点（每行一个）。XLSX 只读取第一个工作表，最多 500 个地点，单个文件不超过 20 MB。Excel 导出的旧编码 CSV 请另存为 CSV UTF-8 或直接使用 XLSX。
 - 确认拥有图片使用及提交权限、并遵守平台规则后，开始任务。
 - 扩展按地点顺序搜索小红书，读取前 5 个不同的有效图文笔记封面，提交豆包核验地点。任务运行期间请保留启动浮窗的网页标签。
 - 找不到 5 张图片、平台限制访问、上传状态不明确或回复格式不符合要求时，任务会暂停。
@@ -30,18 +30,20 @@ Chrome MV3 扩展：按地点搜索小红书公开结果，取前 5 张有效图
 
 MV3 仓库需要以下 Actions 配置：
 
-- Secret `BUILD_SIGNING_PRIVATE_KEY_B64`：用于签署扩展发布凭证的 RSA 私钥 PEM，做 Base64。
+- `release` Environment 的 Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 用于签署扩展发布凭证，值为 RSA 私钥 PEM 的 Base64 编码。
 - Variable `CHROME_EXTENSION_PUBLIC_KEY_B64`：用于固定 Chrome 扩展 ID 的 RSA SPKI DER 公钥，做 Base64，跨版本复用。
 - Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 Core 仓库 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。MV3 构建只内置公钥，不要把任何私钥提交到仓库或放进构建产物。
 
 发布步骤：
 
 1. 修改 `package.json` 的 `version`（构建时会写入 `manifest.json`）并提交。
-2. 创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用 Node.js 22 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `AutoOAI-v<版本>.zip`。
+2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `AutoOAI-v<版本>.zip`。
 3. 把 Actions 摘要中的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]` 并提交到 `main`。未登记前该版本无法运行任务；已登记的时间不要修改。
 4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
 
 Core 的发布与运行配置维护见 Core 仓库 README。
+
+将 `release` Environment 限制为发布 tag，配置审批人，并用 Ruleset 限制 `v*` tag 的创建、更新和删除。迁移时用私钥备份配置 Environment Secret，核对发布配置后移除原仓库级同名 Secret。
 
 ## 本地开发
 

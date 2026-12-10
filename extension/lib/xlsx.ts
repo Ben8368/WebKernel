@@ -1,5 +1,57 @@
-// Minimal local OOXML reader, no external dependency. First worksheet only.
-export async function readXlsx(file) {
+import { SaxesParser, type SaxesTagNS } from 'saxes';
+
+type XmlElement = {
+  tag: SaxesTagNS;
+  children: XmlElement[];
+  text: string;
+};
+
+function parseXml(source: string): Pick<XmlElement, 'children'> {
+  const document = { children: [] as XmlElement[] };
+  const stack: XmlElement[] = [];
+  const parser = new SaxesParser({ xmlns: true });
+  parser.on('error', () => { throw Error('损坏的 XML'); });
+  parser.on('doctype', () => { throw Error('工作表 XML 不支持文档类型声明'); });
+  parser.on('opentag', tag => {
+    const element: XmlElement = { tag, children: [], text: '' };
+    (stack.at(-1) ?? document).children.push(element);
+    stack.push(element);
+  });
+  parser.on('closetag', () => { stack.pop(); });
+  const appendText = (text: string) => {
+    const element = stack.at(-1);
+    if (element) element.text += text;
+  };
+  parser.on('text', appendText);
+  parser.on('cdata', appendText);
+  parser.write(source).close();
+  return document;
+}
+
+function findElements(parent: Pick<XmlElement, 'children'>, name: string): XmlElement[] {
+  const matches: XmlElement[] = [];
+  const pending = [...parent.children].reverse();
+  while (pending.length) {
+    const element = pending.pop();
+    if (element.tag.local === name) matches.push(element);
+    for (let index = element.children.length - 1; index >= 0; index--) {
+      pending.push(element.children[index]);
+    }
+  }
+  return matches;
+}
+
+function cellText(element: XmlElement): string {
+  return element.children.map(child => {
+    if (child.tag.local === 't') return child.text;
+    if (child.tag.local === 'r') return child.children
+      .filter(part => part.tag.local === 't').map(part => part.text).join('');
+    return '';
+  }).join('');
+}
+
+// Minimal local OOXML reader. First worksheet only.
+export async function readXlsx(file: Blob) {
   if(file.size>20*1024*1024)throw Error('Excel 文件超过20 MB');
   const bytes=new Uint8Array(await file.arrayBuffer()),dv=new DataView(bytes.buffer);
   const u16=i=>dv.getUint16(i,true),u32=i=>dv.getUint32(i,true);
@@ -17,18 +69,45 @@ export async function readXlsx(file) {
     if(u32(e.pos)!==0x04034b50)throw Error('损坏的 Excel 文件项');
     const start=e.pos+30+u16(e.pos+26)+u16(e.pos+28);let out=bytes.slice(start,start+e.size);
     if(e.method===8){const reader=new Blob([out]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();let chunks=[],total=0;while(true){const {value,done}=await reader.read();if(done)break;total+=value.length;if(total>30*1024*1024){await reader.cancel();throw Error('解压数据过大');}chunks.push(value);}out=new Uint8Array(await new Blob(chunks).arrayBuffer());}else if(e.method!==0)throw Error('不支持的 Excel 压缩方式');
-    const doc=new DOMParser().parseFromString(decoder.decode(out),'application/xml');if(doc.querySelector('parsererror'))throw Error('损坏的 XML');return doc;
+    return parseXml(decoder.decode(out));
   }
-  const tags=(node:Document|Element,name:string):Element[]=>Array.from(node.getElementsByTagNameNS('*',name));
-  const book=await xml('xl/workbook.xml'),rels=await xml('xl/_rels/workbook.xml.rels'),sheet=tags(book,'sheet')[0];
-  if(!sheet)return [];
-  const rid=sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||sheet.getAttribute('r:id');
-  const rel=tags(rels,'Relationship').find(r=>r.getAttribute('Id')===rid);if(!rel||rel.getAttribute('TargetMode')==='External')throw Error('找不到第一个工作表');
-  const path=new URL(rel.getAttribute('Target'),'https://local.invalid/xl/workbook.xml').pathname.slice(1);if(!path.startsWith('xl/'))throw Error('工作表路径不合法');
-  const shared=await xml('xl/sharedStrings.xml',true),strings=shared?tags(shared,'si').map(si=>tags(si,'t').map(t=>t.textContent).join('')):[];
-  const doc=await xml(path),rows=[];
-  for(const r of tags(doc,'row')){const row=[];for(const c of tags(r,'c')){const letters=(c.getAttribute('r')||'A').match(/^[A-Z]+/)?.[0]||'A';let col=0;for(const l of letters)col=col*26+l.charCodeAt(0)-64;if(col>16384)continue;
-    const t=c.getAttribute('t'),v=tags(c,'v')[0]?.textContent??'';row[col-1]=t==='s'?(strings[Number(v)]??''):t==='inlineStr'?tags(c,'t').map(t=>t.textContent).join(''):v;}
-    rows.push(row);if(rows.length>10000)throw Error('工作表超过10000行');}
+  const book = await xml('xl/workbook.xml');
+  const rels = await xml('xl/_rels/workbook.xml.rels');
+  const sheet = findElements(book, 'sheet')[0];
+  if (!sheet) return [];
+  const relationshipNamespace = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const attributes = sheet.tag.attributes;
+  const relationshipId = Object.values(attributes).find(attribute =>
+    attribute.uri === relationshipNamespace && attribute.local === 'id')?.value
+    || attributes['r:id']?.value;
+  const relationship = findElements(rels, 'Relationship').find(element =>
+    element.tag.attributes.Id?.value === relationshipId)?.tag.attributes;
+  if (!relationshipId || !relationship?.Target?.value || relationship.TargetMode?.value === 'External') {
+    throw Error('找不到第一个工作表');
+  }
+  const path = new URL(relationship.Target.value, 'https://local.invalid/xl/workbook.xml').pathname.slice(1);
+  if (!path.startsWith('xl/')) throw Error('工作表路径不合法');
+
+  const shared = await xml('xl/sharedStrings.xml', true);
+  const strings = shared ? findElements(shared, 'si').map(cellText) : [];
+  const workbookSheet = await xml(path);
+  const rows: string[][] = [];
+  for (const element of findElements(workbookSheet, 'row')) {
+    const row: string[] = [];
+    for (const cell of findElements(element, 'c')) {
+      const reference = cell.tag.attributes.r?.value;
+      const letters = reference?.match(/^[A-Z]+/)?.[0] ?? 'A';
+      let column = 0;
+      for (const letter of letters) column = column * 26 + letter.charCodeAt(0) - 64;
+      if (column > 16384) continue;
+      const type = cell.tag.attributes.t?.value;
+      const value = findElements(cell, 'v')[0]?.text ?? '';
+      const inline = findElements(cell, 'is')[0];
+      row[column - 1] = type === 's' ? strings[Number(value)] ?? ''
+        : type === 'inlineStr' && inline ? cellText(inline) : value;
+    }
+    rows.push(row);
+    if (rows.length > 10000) throw Error('工作表超过10000行');
+  }
   return rows;
 }

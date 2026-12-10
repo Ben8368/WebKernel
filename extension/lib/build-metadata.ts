@@ -1,3 +1,5 @@
+import { formatReleaseTime } from './release-time.mjs';
+
 declare const __BUILD_SIGNING_PUBLIC_KEY_B64__: string;
 
 let metadataPromise: Promise<any> | undefined;
@@ -20,9 +22,12 @@ export async function getReleaseMetadata(): Promise<any> {
     || !meta.signature || !meta.releasedAt || !meta.expiresAt) {
     throw new Error('请安装 GitHub Release 提供的签名版本后运行核验任务。');
   }
-  if (Date.now() < Date.parse(meta.releasedAt) || Date.now() >= Date.parse(meta.expiresAt)) {
-    throw new Error(`此扩展版本已于 ${meta.expiresAt} 到期，请更新扩展。`);
-  }
+  const releasedAt = Date.parse(meta.releasedAt);
+  const expiresAt = Date.parse(meta.expiresAt);
+  if (!Number.isFinite(releasedAt) || !Number.isFinite(expiresAt)) throw new Error('扩展发布凭证的时间无效。');
+  const now = Date.now();
+  if (now < releasedAt) throw new Error(`此扩展版本将于 ${formatReleaseTime(meta.releasedAt)} 生效。`);
+  if (now >= expiresAt) throw new Error(`此扩展版本已于 ${formatReleaseTime(meta.expiresAt)} 到期，请更新扩展。`);
   if (!__BUILD_SIGNING_PUBLIC_KEY_B64__) throw new Error('缺少内置的发布签名公钥，请重新构建扩展。');
   const signed = {
     schemaVersion: meta.schemaVersion,

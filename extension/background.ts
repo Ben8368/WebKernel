@@ -46,7 +46,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const authorization = pendingOverlays.get(tabId);
     if (authorization?.token === message.token && authorization.expires > Date.now()) {
       pendingOverlays.delete(tabId);
-      respond(true);
+      respond({tabId});
     }
   }
 });

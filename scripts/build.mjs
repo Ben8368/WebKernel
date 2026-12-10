@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { formatReleaseTime } from "../extension/lib/release-time.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
@@ -90,7 +91,15 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
-await cp(sourceDir, outputDir, { recursive: true, filter: path => !path.endsWith(".ts") });
+const bundledDirectories = new Set(["adapters", "lib"]);
+const releaseExcludedFiles = new Set(["README.md", "example.csv"]);
+await cp(sourceDir, outputDir, {
+  recursive: true,
+  filter: path => {
+    const name = relative(sourceDir, path);
+    return !name.endsWith(".ts") && !bundledDirectories.has(name) && !(isRelease && releaseExcludedFiles.has(name));
+  },
+});
 await build({
   entryPoints: {
     background: resolve(sourceDir, "background.ts"),
@@ -113,8 +122,8 @@ await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest,
 
 console.log(`Built ${artifactName} ${packageJson.version}: ${relative(projectRoot, outputDir)}`);
 if (isRelease) {
-  console.log(`Published at: ${meta.releasedAt} (UTC)`);
-  console.log(`Expires at: ${meta.expiresAt} (UTC)`);
+  console.log(`发布时间 ${formatReleaseTime(meta.releasedAt)}`);
+  console.log(`授权到期 ${formatReleaseTime(meta.expiresAt)}`);
 } else {
   console.log("Unsigned development build for UI testing.");
 }

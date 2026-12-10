@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadCoreConfig } from '../extension/lib/core-config.ts';
+import { isRuntimeAssetSource } from '../extension/lib/core-client.ts';
+
+test('runtime assets must finish downloading from an HTTPS GitHub origin', () => {
+  assert.equal(isRuntimeAssetSource('https://github.com/'), true);
+  assert.equal(isRuntimeAssetSource('https://release-assets.githubusercontent.com/'), true);
+  for (const source of ['', 'http://github.com/', 'https://other.githubusercontent.com/',
+    'https://example.test/', 'https://github.com:123/', 'blob:https://github.com/example']) {
+    assert.equal(isRuntimeAssetSource(source), false);
+  }
+});
 
 test('public GitHub runtime config gates extension compatibility and kill switch', async t => {
   const configUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json';

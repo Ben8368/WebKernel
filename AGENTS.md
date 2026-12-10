@@ -41,7 +41,7 @@
 
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
-- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 只在发布构建中使用；Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID；Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
+- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
 - 未签名的开发构建只用于查看界面，不能运行核验任务。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
@@ -74,5 +74,9 @@ node --import tsx --test tests/runtime-contract.test.mjs
 | Claude Code | `Co-authored-by: Claude Code <noreply@anthropic.com>` |
 
 多个工具参与同一提交时，各自署名都要保留。只写当前实际参与的工具，不要替其他工具署名。
+
+### PR 审核中的署名核验
+
+报告署名缺失前，按具体提交 SHA 读取完整提交说明，并用 `git interpret-trailers --parse` 核对末尾署名。只有确认某个 AI 工具参与该提交、且其对应署名确实缺失时，才提出审核意见，并注明 SHA。无法读取完整提交说明或确认工具参与时，跳过该项。
 
 文档和界面文案统一使用中文；命令、标识符和文件名保持原样。

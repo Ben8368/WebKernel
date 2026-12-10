@@ -1,6 +1,37 @@
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const searchUrl = place => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(place)}&source=web_search_source_normal`;
 export const AI_URL = 'https://www.doubao.com/chat/';
+
+export async function navigateSearchTab(place: string, savedTabId: number | null, hostTabId: number | null) {
+  let reusable = false;
+  if (savedTabId !== null && savedTabId !== hostTabId) {
+    try {
+      const tab = await chrome.tabs.get(savedTabId);
+      const url = new URL(tab.url);
+      reusable = url.protocol === 'https:' && url.hostname === 'www.xiaohongshu.com';
+    } catch {
+      // Closed tabs and tabs without a readable URL cannot be reused.
+    }
+  }
+  const options = {url: searchUrl(place), active: true};
+  return reusable ? chrome.tabs.update(savedTabId, options) : chrome.tabs.create(options);
+}
+
+export async function readUtf8File(file: Blob): Promise<string> {
+  const bytes = await file.arrayBuffer();
+  try {
+    const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+    if (!text.includes('\0')) return text;
+  } catch {
+    // Invalid UTF-8 must not silently become a different location.
+  }
+  throw new Error('文件编码有误，请另存为 UTF-8 格式后重新导入，或直接使用 XLSX。');
+}
+
+export function jobFailureStatus(phase: string) {
+  return phase === 'sending' || phase === 'reply' ? 'uncertain' : 'failed';
+}
+
 export function parseCSV(text) {
   const rows=[];let row=[],field='',quoted=false;
   text=text.replace(/^\uFEFF/,'');
@@ -25,7 +56,7 @@ export function placesFromRows(rows) {
   return [...new Set(data.map(r=>String(r[col<0?0:col]??'').trim()).filter(Boolean))];
 }
 export const makeJobs = places => places.map(place=>({id:crypto.randomUUID(),place,status:'pending',phase:'',sources:[],results:[],error:'',token:'',aiUrl:'',aiTab:null}));
-export const statuses = {pending:'待处理',running:'处理中',done:'已完成',failed:'待修复',uncertain:'需核对发送状态'};
+export const statuses = {pending:'待处理',running:'处理中',done:'已完成',failed:'待修复',uncertain:'需核对发送状态',historical:'历史暂存结果'};
 export function csvCell(v) {
   let s=String(v??''); if(/^[\s\uFEFF]*[=+\-@\t\r]/.test(s))s="'"+s;
   return '"'+s.replaceAll('"','""')+'"';
