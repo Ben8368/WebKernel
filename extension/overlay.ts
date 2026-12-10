@@ -67,7 +67,10 @@
   const observer = new MutationObserver(() => {
     if (!host.isConnected) dispose();
   });
-  const timeout = setTimeout(dispose, 15_000);
+  const timeout = setTimeout(() => {
+    if (!ready) chrome.runtime.sendMessage({type: 'location-checker:open-panel-tab'}).catch(() => {});
+    dispose();
+  }, 10_000);
 
   function dispose() {
     if (disposed) return;
