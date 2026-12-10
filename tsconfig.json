@@ -5,8 +5,7 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "paths": {
-      "unas-src/*": ["./extension/unas/src/*"],
-      "#contracts": ["./extension/unas/contracts/index.ts"]
+      "unas-src/*": ["./extension/unas/src/*"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["chrome"],

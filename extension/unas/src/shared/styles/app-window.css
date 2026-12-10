@@ -20,13 +20,9 @@
   height: 100%;
   min-height: 120px;
   place-items: center;
-  color: var(--color-text);
-  background: var(--color-content);
+  color: var(--window-text);
+  background: var(--window-surface);
   font-size: 13px;
-}
-
-.mt-app-loading--fullscreen {
-  min-height: 100vh;
 }
 
 .mt-app-load-error {

@@ -1,32 +1,17 @@
-/*
- * uNAS Glass semantic tokens. This is the only theme-value source for the
- * desktop shell and built-in Apps. Existing aliases below deliberately point
- * here so that older App styles do not create a second theme system.
- */
+/* uNAS dark glass palette */
 :root {
   /* Layer 0–2: ambient fallback, readable content, and raised controls. */
-  --window-background: #1b1d20;
   --window-surface: #202225;
   /* Navigation remains distinct without becoming an opaque black strip. */
-  --window-surface-sidebar: rgb(25 42 56 / .58);
   /* Shared control material: one translucent layer for every built-in App. */
   --window-surface-raised-solid: #23394b;
   --window-surface-control-solid: #30485b;
-  --window-surface-field-solid: #273d50;
-  --window-surface-panel-solid: #1f3749;
   --window-surface-raised: rgb(35 57 75 / .66);
   --window-surface-control: rgb(48 72 91 / .62);
   /* Blue-gray readable surfaces for app content; controls stay lighter than the body. */
-  --window-surface-content: #1b3143;
-  --window-surface-panel: rgb(31 55 73 / .62);
-  --window-surface-field: rgb(39 61 80 / .72);
-  --window-surface-preview: #203a4d;
   --window-scrollbar-track: rgb(7 20 33 / .24);
   --window-scrollbar-thumb: rgb(148 196 255 / .54);
   --window-scrollbar-thumb-hover: rgb(181 216 255 / .72);
-  --window-content-border: rgb(171 220 255 / .19);
-  --window-content-highlight: rgb(224 246 255 / .12);
-  --window-content-shadow: 0 10px 28px rgb(4 15 25 / .16);
   --window-text: #f1f3f5;
   --window-text-muted: #b0b6be;
   --window-border: #87919d;
@@ -34,193 +19,66 @@
   --window-primary: #2467cd;
   --window-on-primary: #ffffff;
   --window-accent: #81bdff;
-  --window-success: #85d6a5;
-  --window-warning: #f2c66d;
   --window-danger: #ff9999;
   --window-focus-ring: #b6dcff;
-  /* 密码浮窗 retains its mint identity through the shared theme source. */
-  --window-vault-accent: #41d39b;
-  --window-vault-accent-strong: #23b983;
-  --window-vault-accent-text: #a8f5d7;
-
   /*
    * Optical surfaces have intentionally separate semantic roles. The desktop
    * samples its environment at the outer shell only; readable content stays
    * calm without adding a second blur layer.
    */
-  --window-glass-navigation: rgb(17 28 39 / .48);
-  --window-glass-floating: rgb(18 30 41 / .50);
   --window-glass-window: rgb(18 30 41 / .44);
-  --window-glass-dialog: rgb(22 35 47 / .58);
-  --window-surface-readable: rgb(31 42 52 / .82);
-  --window-glass-rim: linear-gradient(154deg, rgb(255 255 255 / .44) 0%, rgb(255 255 255 / .13) 19%, rgb(177 224 255 / .03) 47%, rgb(255 255 255 / .10) 74%, rgb(255 255 255 / .34) 100%);
   --window-glass-reflection: radial-gradient(118% 76% at 4% -27%, rgb(255 255 255 / .29) 0%, rgb(215 240 255 / .12) 27%, transparent 58%), linear-gradient(112deg, rgb(255 255 255 / .10) 0%, transparent 30% 70%, rgb(102 205 207 / .08) 100%);
-  --window-glass-highlight: rgb(255 255 255 / .16);
   --window-glass-filter: blur(18px) saturate(138%) contrast(104%);
-  --window-floating-filter: blur(20px) saturate(142%) contrast(103%);
-  --window-dialog-filter: blur(22px) saturate(138%) contrast(104%);
   --window-shadow: 0 22px 62px rgb(0 10 20 / .38), 0 3px 12px rgb(0 8 16 / .24);
-  --window-shadow-floating: 0 12px 32px rgb(0 10 20 / .30), 0 2px 8px rgb(0 8 16 / .18);
 
   /* Desktop App baseline extracted from Downloader (UI v1.8). */
-  --app-nav-selected: color-mix(in srgb, var(--window-accent) 14%, var(--window-surface-raised));
-  --app-pane-divider: color-mix(in srgb, var(--window-text) 12%, transparent);
   --app-content-padding: 14px 16px;
-  --app-section-gap: 12px;
-  --app-title-size: 16px;
-  --app-control-height: 32px;
-  --app-input-height: 34px;
   --app-control-radius: 6px;
-  --app-card-padding: 16px;
-  --app-card-radius: 12px;
-  --app-card-border: color-mix(in srgb, var(--window-accent) 25%, var(--window-border));
-  --app-card-shadow: inset 0 1px 0 var(--window-content-highlight), var(--window-content-shadow);
   --window-radius-control: 8px;
-  --window-radius-panel: 12px;
   --window-radius-window: 20px;
-  --window-radius-dialog: 16px;
   --window-space-1: 4px;
   --window-space-2: 8px;
   --window-space-3: 12px;
   --window-space-4: 16px;
-  --window-space-5: 20px;
-  --window-space-6: 24px;
-  --window-space-7: 32px;
-  --window-space-8: 48px;
   --window-control-height: 36px;
   --window-motion-fast: 120ms;
   --window-motion-normal: 180ms;
-  --window-motion-slow: 240ms;
   --window-motion-ease: ease-out;
 
-  /* Compatibility aliases for pre-existing app primitives. */
-  --glass-window: var(--window-glass-window);
-  --glass-toolbar: var(--window-glass-navigation);
-  --glass-content: var(--window-surface);
-  --glass-pane: var(--window-surface-raised);
-  --color-content: var(--window-surface);
-  --color-control: var(--window-surface-control);
-  --color-text: var(--window-text);
-  --color-muted: var(--window-text-muted);
-  --color-line: var(--window-border);
-  --color-glass: var(--window-glass-dialog);
-  --focus-ring: var(--window-focus-ring);
-  --mt-brand: var(--window-primary);
-  --mt-brand-light: color-mix(in srgb, var(--window-primary) 12%, transparent);
-  --mt-surface: var(--window-surface);
-  --mt-fill: var(--window-surface-raised);
-  --mt-fill-2: var(--window-surface-control);
-  --mt-border: var(--window-border);
-  --mt-divider: var(--window-divider);
-  --mt-text-0: var(--window-text);
-  --mt-text-1: var(--window-text);
-  --mt-text-2: var(--window-text-muted);
-  --mt-danger: var(--window-danger);
-}
-
-/* Light tokens are available only to the page overlay, never tab surfaces. */
-:root[data-theme-scope='overlay'][data-theme='light'] {
-  --window-vault-accent: #159a6b;
-  --window-vault-accent-strong: #138558;
-  --window-vault-accent-text: #08734e;
-  --window-background: #eff1f3;
-  --window-surface: #f8f9fa;
-  --window-surface-sidebar: rgb(247 250 252 / .72);
-  --window-surface-raised-solid: #ffffff;
-  --window-surface-control-solid: #e7eaee;
-  --window-surface-field-solid: #e6f0f5;
-  --window-surface-panel-solid: #f5fafc;
-  --window-surface-raised: rgb(255 255 255 / .74);
-  --window-surface-control: rgb(231 234 238 / .76);
-  --window-surface-content: #edf5f9;
-  --window-surface-panel: rgb(245 250 252 / .72);
-  --window-surface-field: rgb(230 240 245 / .78);
-  --window-surface-preview: #edf6fa;
-  --window-scrollbar-track: rgb(86 121 142 / .14);
-  --window-scrollbar-thumb: rgb(52 105 135 / .42);
-  --window-scrollbar-thumb-hover: rgb(38 91 124 / .60);
-  --window-content-border: rgb(52 105 135 / .22);
-  --window-content-highlight: rgb(255 255 255 / .78);
-  --window-content-shadow: 0 10px 28px rgb(36 60 74 / .10);
-  --window-text: #24282e;
-  --window-text-muted: #5b6470;
-  --window-border: #7b8490;
-  --window-divider: #dce0e5;
-  --window-accent: #185eb3;
-  --window-success: #21643e;
-  --window-warning: #835500;
-  --window-danger: #b32332;
-  --window-focus-ring: #165dab;
-  --window-glass-navigation: rgb(235 244 249 / .60);
-  --window-glass-floating: rgb(238 247 250 / .58);
-  --window-glass-window: rgb(239 247 250 / .56);
-  --window-glass-dialog: rgb(247 251 252 / .68);
-  --window-surface-readable: rgb(248 249 250 / .90);
-  --window-glass-rim: linear-gradient(154deg, rgb(255 255 255 / .94) 0%, rgb(255 255 255 / .47) 22%, rgb(82 136 161 / .08) 49%, rgb(255 255 255 / .32) 73%, rgb(255 255 255 / .88) 100%);
-  --window-glass-reflection: radial-gradient(118% 76% at 4% -27%, rgb(255 255 255 / .82) 0%, rgb(255 255 255 / .35) 29%, transparent 60%), linear-gradient(112deg, rgb(255 255 255 / .38) 0%, transparent 32% 69%, rgb(110 192 194 / .12) 100%);
-  --window-glass-highlight: rgb(255 255 255 / .70);
-  --window-shadow: 0 22px 62px rgb(36 60 74 / .19), 0 3px 12px rgb(36 60 74 / .12);
-  --window-shadow-floating: 0 12px 32px rgb(36 60 74 / .15), 0 2px 8px rgb(36 60 74 / .10);
 }
 
 /* Glass has a complete opaque fallback, including user-requested reduction. */
-html[data-reduce-transparency='true'] {
-  --window-glass-navigation: var(--window-surface-raised-solid);
-  --window-glass-floating: var(--window-surface-raised-solid);
-  --window-glass-window: var(--window-surface-raised-solid);
-  --window-glass-dialog: var(--window-surface-raised-solid);
-  --window-surface-readable: var(--window-surface);
-  --window-surface-sidebar: var(--window-surface-raised-solid);
-  --window-surface-raised: var(--window-surface-raised-solid);
-  --window-surface-control: var(--window-surface-control-solid);
-  --window-surface-content: var(--window-surface);
-  --window-surface-panel: var(--window-surface-panel-solid);
-  --window-surface-field: var(--window-surface-field-solid);
-  --window-surface-preview: var(--window-surface-raised-solid);
-  --window-scrollbar-track: var(--window-surface-control-solid);
-  --window-scrollbar-thumb: var(--window-border);
-  --window-scrollbar-thumb-hover: var(--window-text);
-  --window-glass-rim: transparent;
-  --window-glass-reflection: transparent;
-  --window-glass-highlight: transparent;
-  --window-glass-filter: none;
-  --window-floating-filter: none;
-  --window-dialog-filter: none;
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --window-glass-window: var(--window-surface-raised-solid);
+    --window-surface-raised: var(--window-surface-raised-solid);
+    --window-surface-control: var(--window-surface-control-solid);
+    --window-scrollbar-track: var(--window-surface-control-solid);
+    --window-scrollbar-thumb: var(--window-border);
+    --window-scrollbar-thumb-hover: var(--window-text);
+    --window-glass-reflection: transparent;
+    --window-glass-filter: none;
+  }
 }
 
-html[data-high-contrast='true'] {
-  --window-background: #050b14;
-  --window-surface: #050b14;
-  --window-surface-sidebar: var(--window-surface);
-  --window-surface-raised-solid: #050b14;
-  --window-surface-control-solid: #142e4b;
-  --window-surface-field-solid: #142e4b;
-  --window-surface-panel-solid: #050b14;
-  --window-surface-raised: #050b14;
-  --window-surface-control: #142e4b;
-  --window-scrollbar-track: #050b14;
-  --window-scrollbar-thumb: #ffffff;
-  --window-scrollbar-thumb-hover: #ffffff;
-  --window-text: #ffffff;
-  --window-text-muted: #ffffff;
-  --window-border: #ffffff;
-  --window-divider: #ffffff;
-  --window-focus-ring: #ffe66d;
-  --window-glass-navigation: var(--window-surface);
-  --window-glass-floating: var(--window-surface-raised);
-  --window-glass-window: var(--window-surface);
-  --window-glass-dialog: var(--window-surface-raised);
-  --window-surface-readable: var(--window-surface);
-  --window-surface-content: var(--window-surface);
-  --window-surface-panel: var(--window-surface-raised);
-  --window-surface-field: var(--window-surface-control);
-  --window-surface-preview: var(--window-surface-raised);
-  --window-glass-rim: transparent;
-  --window-glass-reflection: transparent;
-  --window-glass-highlight: transparent;
-  --window-glass-filter: none;
-  --window-floating-filter: none;
-  --window-dialog-filter: none;
-  --window-shadow: none;
-  --window-shadow-floating: none;
+@media (prefers-contrast: more) {
+  :root {
+    --window-surface: #050b14;
+    --window-surface-raised-solid: #050b14;
+    --window-surface-control-solid: #142e4b;
+    --window-surface-raised: #050b14;
+    --window-surface-control: #142e4b;
+    --window-scrollbar-track: #050b14;
+    --window-scrollbar-thumb: #ffffff;
+    --window-scrollbar-thumb-hover: #ffffff;
+    --window-text: #ffffff;
+    --window-text-muted: #ffffff;
+    --window-border: #ffffff;
+    --window-divider: #ffffff;
+    --window-focus-ring: #ffe66d;
+    --window-glass-window: var(--window-surface);
+    --window-glass-reflection: transparent;
+    --window-glass-filter: none;
+    --window-shadow: none;
+  }
 }

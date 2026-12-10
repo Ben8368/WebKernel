@@ -6,8 +6,8 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `extension/background.ts` | Service Worker：打开或聚焦独立工作台，处理工作台的浏览器下载和快捷方式消息 |
-| `extension/unas/` | 从 uNAS 移植的桌面外壳、下载和文件管理 APP，以及它们需要的工作台资源 |
+| `extension/background.ts` | Service Worker：打开或聚焦独立工作台 |
+| `extension/unas/` | uNAS 桌面外壳、系统与任务面板、设置工作区和 Chrome 下载 APP |
 | `extension/panel.ts` | 待接入工作台的原地点核验流程：状态机、持久化和 CSV 导出 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
 | `extension/lib/core-config.ts` | 匿名读取 Core `main` 分支的 `runtime-config.json` 并校验 |

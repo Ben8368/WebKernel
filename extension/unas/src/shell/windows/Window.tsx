@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
-import { getAppIcon } from 'unas-src/shared/icons'
+import { getRegisteredApp, type AppId } from 'unas-src/shell/apps/appRegistry'
 import { fitWindow } from 'unas-src/shell/windows/windowGeometry'
 
 interface WindowProps {
   windowId: string; title: string; width?: number; height?: number; x?: number; y?: number
-  isMaximized: boolean; isMinimized: boolean; isActive: boolean; zIndex: number; appType?: string
+  isMaximized: boolean; isMinimized: boolean; isActive: boolean; zIndex: number; appType: AppId
   isLaunchPending?: boolean
-  headerStatus?: ReactNode
   children: ReactNode
   onClose: (id: string) => void; onMinimize: (id: string) => void; onMaximize: (id: string) => void
   onFocus: (id: string) => void; onDrag: (id: string, x: number, y: number) => void
@@ -14,7 +13,7 @@ interface WindowProps {
 }
 
 export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 0, y = 0,
-  isMaximized, isMinimized, isActive, zIndex, appType, isLaunchPending = false, headerStatus, children, onClose, onMinimize, onMaximize, onFocus, onDrag, onResize }: WindowProps) {
+  isMaximized, isMinimized, isActive, zIndex, appType, isLaunchPending = false, children, onClose, onMinimize, onMaximize, onFocus, onDrag, onResize }: WindowProps) {
   const root = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ width: 960, height: 640 })
   const drag = useRef<{ x: number; y: number; left: number; top: number; width: number; height: number; resize: boolean } | null>(null)
@@ -56,9 +55,8 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
       onPointerDown={() => onFocus(windowId)} onFocusCapture={() => { if (!isActive) onFocus(windowId) }}>
       <div className="mt-window-header" onPointerDown={(event) => start(event)} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
         onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest('button')) onMaximize(windowId) }}>
-        <div className="mt-window-brand"><img src={getAppIcon(appType ?? '')} alt="" /><strong>{title}</strong></div>
+        <div className="mt-window-brand"><img src={getRegisteredApp(appType).icon} alt="" /><strong>{title}</strong></div>
         <div className="mt-window-controls">
-          {headerStatus}
           <button type="button" className="mt-window-btn" aria-label={`最小化${title}`} title="最小化" onClick={() => onMinimize(windowId)}><WindowControlIcon kind="minimize" /></button>
           <button type="button" className="mt-window-btn" aria-label={`${isMaximized ? '还原' : '最大化'}${title}`} title={isMaximized ? '还原' : '最大化'} onClick={() => onMaximize(windowId)}><WindowControlIcon kind={isMaximized ? 'restore' : 'maximize'} /></button>
           <button type="button" className="mt-window-btn" aria-label={`关闭${title}`} title="关闭" onClick={() => onClose(windowId)}><WindowControlIcon kind="close" /></button>

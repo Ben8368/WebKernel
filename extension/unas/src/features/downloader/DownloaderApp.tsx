@@ -1,215 +1,77 @@
-// Simplified DownloaderApp for v2 - AI features removed
-import { useCallback, useMemo, useState } from 'react'
-
-import { submitFetch } from 'unas-src/platform/workspace/api'
-import { hasExtensionMessageRuntime } from 'unas-src/platform/extension/extensionPlatform'
-import { isDirectDownloadUrl, isMediaPlaylistUrl, openBrowserDownloads, startBrowserDownload } from 'unas-src/platform/browser/browserDownloads'
-import { describeBatch, runBatch } from 'unas-src/shared/jobs/batch'
-import { DownloaderAddForm } from 'unas-src/features/downloader/DownloaderAddForm'
-import { DownloaderDetailDrawer } from 'unas-src/features/downloader/DownloaderDetailDrawer'
+import { useRef, useState, type FormEvent } from 'react'
 import {
-  createOptimisticTask,
-  extractTaskDetailRows,
-  extractTaskRequestSnapshot,
-  mergeTasks,
-} from 'unas-src/features/downloader/helpers'
-import { DownloaderSidebar } from 'unas-src/features/downloader/DownloaderSidebar'
-import { DownloaderStatusBar } from 'unas-src/features/downloader/DownloaderStatusBar'
-import { DownloaderTaskTable } from 'unas-src/features/downloader/DownloaderTaskTable'
-import { DownloaderToolbar } from 'unas-src/features/downloader/DownloaderToolbar'
-import { useDownloaderActions } from 'unas-src/features/downloader/useDownloaderActions'
-import { useDownloaderForm } from 'unas-src/features/downloader/useDownloaderForm'
-import { useDownloaderSelection } from 'unas-src/features/downloader/useDownloaderSelection'
-import { useDownloaderTaskData } from 'unas-src/features/downloader/useDownloaderTaskData'
-import type { FetchTaskDraft } from '#contracts'
+  cancelBrowserDownload, downloadName, downloadProgress, isDirectDownloadUrl, startBrowserDownload,
+} from 'unas-src/platform/browser/browserDownloads'
+import { useActiveDownloads } from 'unas-src/platform/browser/useActiveDownloads'
 
-export function DownloaderApp() {
-  const { historyTasks, queueTasks, mergedTasks, pollError, refreshLists, recheckDownload, setOptimisticTasks } = useDownloaderTaskData()
-  const [downloadNotice, setDownloadNotice] = useState('')
+export default function DownloaderApp() {
+  const { items, error } = useActiveDownloads()
+  const [urls, setUrls] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+  const submitting = useRef(false)
 
-  const form = useDownloaderForm()
-  const selection = useDownloaderSelection({ mergedTasks, historyTasks, queueTasks })
-  const actions = useDownloaderActions({
-    selectedTasks: selection.selectedTasks,
-    selectedClearableTasks: selection.selectedClearableTasks,
-    refreshLists,
-    recheckDownload,
-    setOptimisticTasks,
-    onOptimisticTaskCreated: (task) => selection.setSelectedTaskId(task.id),
-  })
-
-  // Submit task payloads (shared by single-URL and multi-URL paths)
-  const submitTaskPayloads = useCallback(
-    async (urls: string[]) => {
-      const directUrls = urls.filter(isDirectDownloadUrl)
-      if (urls.some(isMediaPlaylistUrl)) throw new Error('HLS/DASH 播放清单需要分片下载与媒体合并引擎，当前尚未接入。')
-      if (hasExtensionMessageRuntime() && directUrls.length === urls.length && directUrls.length > 0) {
-        for (const url of directUrls) {
-          const started = await startBrowserDownload(url)
-          if (started === null) throw new Error('此链接不是可直接交给 Chrome 的媒体文件 URL。m3u8/mpd 播放清单暂不下载。')
-          const result = { ok: true, task_id: `browser-download-${started.downloadId}`, task_ids: [`browser-download-${started.downloadId}`], status: 'running' as const, executionSource: 'real' as const, browser_download_id: started.downloadId }
-          const task = createOptimisticTask(url, { url, urls: [url], mode: 'video', output_dir: 'browser-default-downloads', route: 'browser', browser_download_id: started.downloadId, browser_download_tracked: started.tracked }, result)
-          if (started.warning) {
-            setDownloadNotice(started.warning)
-          }
-          setOptimisticTasks(prev => mergeTasks([task], prev))
-          selection.setSelectedTaskId(task.id)
-        }
-        selection.clearSelection()
-        selection.setSelectedCategory('all')
-        return
-      }
-
-      if (directUrls.length > 0) throw new Error('本批链接需全部为可直接下载的文件，或全部作为演示链接提交；请勿混合。')
-      const draft: FetchTaskDraft = { urls }
-      const result = await submitFetch(draft)
-      if (!result || !result.task_id) {
-        throw new Error('任务创建失败：未返回任务 ID。')
-      }
-
-      const taskIds = result.task_ids?.length ? result.task_ids : [result.task_id]
-      const optimisticTasks = taskIds.map((taskId, index) => {
-        const url = urls[index] ?? urls[0] ?? ''
-        return createOptimisticTask(url, { ...draft, url, urls: [url] }, { ...result, task_id: taskId })
-      })
-      setOptimisticTasks((prev) => mergeTasks(optimisticTasks, prev))
-      selection.setSelectedTaskId(optimisticTasks[0]?.id ?? result.task_id)
-      selection.clearSelection()
-      selection.setSelectedCategory('all')
-      void refreshLists().catch(() => {}) // The list hook retains its visible refresh error.
-    },
-    [refreshLists, setOptimisticTasks, selection],
-  )
-
-  const submitNewTask = useCallback(async () => {
-    if (!form.taskUrl.trim() || form.addingTask) return
-    form.setAddingTask(true)
-    form.setSubmitError('')
-    setDownloadNotice('')
-    actions.setActionError('')
-    try {
-      const urls = form.taskUrl
-        .split('\n')
-        .map((url) => url.trim())
-        .filter((url) => url.length > 0)
-
-      const directUrls = urls.filter(isDirectDownloadUrl)
-      if (directUrls.length > 0 && directUrls.length !== urls.length) {
-        throw new Error('请勿在同一批次混合直链文件和网页链接。')
-      }
-      const result = await runBatch(urls, (url) => submitTaskPayloads([url]))
-      form.setTaskUrl(result.failed.map(({ item }) => item).join('\n'))
-      if (result.failed.length) form.setSubmitError(describeBatch('提交下载任务', result))
-      else {
-        actions.setActionError('')
-        form.setShowAddForm(false)
-      }
-
-    } catch (err: unknown) {
-      form.setSubmitError(err instanceof Error ? err.message : '下载任务提交失败')
-    } finally {
-      form.setAddingTask(false)
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const batch = [...new Set(urls.split('\n').map(url => url.trim()).filter(Boolean))]
+    if (!batch.length || submitting.current) return
+    setNotice('')
+    setActionError('')
+    if (batch.some(url => !isDirectDownloadUrl(url))) {
+      setActionError('请输入 HTTPS 文件直链。仅本机链接支持 HTTP。')
+      return
     }
-  }, [form, submitTaskPayloads, actions, refreshLists])
-
-  // Detail drawer derived data
-  const detailRows = useMemo(() => (selection.selectedTask ? extractTaskDetailRows(selection.selectedTask) : []), [selection.selectedTask])
-  const detailSnapshot = useMemo(() => {
-    if (!selection.selectedTask) return ''
-    const snapshot = extractTaskRequestSnapshot(selection.selectedTask)
-    return typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot, null, 2)
-  }, [selection.selectedTask])
-  const detailState = useMemo(() => selection.selectedTask?.state ? JSON.stringify(selection.selectedTask.state, null, 2) : '', [selection.selectedTask?.state])
-  const detailResult = useMemo(() => selection.selectedTask?.result ? JSON.stringify(selection.selectedTask.result, null, 2) : '', [selection.selectedTask?.result])
-
-  const [detailOpen, setDetailOpen] = useState(false)
+    submitting.current = true
+    setBusy(true)
+    const failed: string[] = []
+    try {
+      for (const url of batch) {
+        try { await startBrowserDownload(url) }
+        catch { failed.push(url) }
+      }
+      setUrls(failed.join('\n'))
+      if (batch.length > failed.length) setNotice(`已提交 ${batch.length - failed.length} 项下载。`)
+      if (failed.length) setActionError(`${failed.length} 项下载启动失败，可以重试剩余链接。`)
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
 
   return (
-    <div className="dl-app">
-      <DownloaderSidebar
-        selectedCategory={selection.selectedCategory}
-        stats={selection.stats}
-        miniAiOpen={false}
-        onToggleMiniAi={() => {}}
-        onSelectCategory={(category) => {
-          selection.setSelectedCategory(category)
-          selection.clearSelection()
-        }}
-      />
-
-      <main className={`dl-panel ${form.showAddForm ? 'dl-panel--with-form' : ''}`}>
-        <DownloaderToolbar
-          showAddForm={form.showAddForm}
-          onToggleAddForm={() => form.setShowAddForm((prev) => !prev)}
-          canStopSelected={selection.canStopSelected}
-          onStopSelected={actions.stopSelected}
-          canRetrySelected={selection.canRetrySelected}
-          onRetrySelected={() => {
-            actions.retrySelected().then((result) => {
-              selection.setSelectedIds(new Set(result?.failed.map(({ item }) => item.id) ?? []))
-              selection.setSelectedCategory('all')
-            })
-          }}
-          canSelectAllVisible={selection.canSelectAllVisible}
-          allVisibleSelected={selection.allVisibleSelected}
-          onToggleSelectAll={selection.toggleSelectAllVisible}
-          canClearRecords={selection.canClearRecords}
-          clearRecordsTitle={selection.clearRecordsTitle}
-          onClearRecords={() => {
-            actions.clearRecords().then((result) => {
-              selection.setSelectedIds(new Set(result?.failed.map(({ item }) => item.id) ?? []))
-              selection.setSelectedTaskId(null)
-            })
-          }}
-          searchText={selection.searchText}
-          onSearchTextChange={selection.setSearchText}
-        />
-
-        <div className="dl-stage">
-          {form.showAddForm && (
-            <DownloaderAddForm
-              taskUrl={form.taskUrl}
-              addingTask={form.addingTask}
-              submitError={form.submitError}
-              onTaskUrlChange={form.setTaskUrl}
-              onSubmit={submitNewTask}
-              onClose={() => {
-                form.setShowAddForm(false)
-                form.clearSubmitError()
-              }}
-            />
-          )}
-
-          <DownloaderTaskTable
-            filteredTasks={selection.filteredTasks}
-            selectedTaskId={selection.selectedTaskId}
-            selectedIds={selection.selectedIds}
-            onRowClick={selection.handleRowClick}
-            onRowMenuAction={actions.handleRowMenuAction}
-          />
-
-          {downloadNotice ? <div role="status" className="dl-action-error">
-            {downloadNotice}
-            <button type="button" className="dl-action-error__action" onClick={() => {
-              void openBrowserDownloads().catch((error: unknown) => setDownloadNotice(`${downloadNotice} 打开 Chrome 下载失败：${error instanceof Error ? error.message : '请手动打开 chrome://downloads/。'}`))
-            }}>打开 Chrome 下载</button>
-          </div> : null}
-          {(actions.actionError || pollError) && <div role="status" className="dl-action-error">{actions.actionError || pollError}</div>}
+    <main className="business-app">
+      <form className="business-card" onSubmit={submit}>
+        <label htmlFor="download-urls">文件直链（每行一个）</label>
+        <textarea id="download-urls" value={urls} rows={4} disabled={busy} onChange={event => setUrls(event.target.value)} />
+        <div className="business-actions">
+          <button type="submit" disabled={busy || !urls.trim()}>开始下载</button>
+          <button type="button" onClick={() => {
+            void chrome.tabs.create({ url: 'chrome://downloads/' }).catch(() => setActionError('无法打开 Chrome 下载记录。'))
+          }}>Chrome 下载记录</button>
         </div>
-
-        <DownloaderStatusBar detailOpen={detailOpen} onToggleDetail={() => setDetailOpen((prev) => !prev)} />
-      </main>
-
-      <DownloaderDetailDrawer
-        open={detailOpen}
-        selectedTask={selection.selectedTask}
-        detailRows={detailRows}
-        detailRequest={detailSnapshot}
-        detailState={detailState}
-        detailResult={detailResult}
-        actionError={actions.actionError}
-        onClose={() => setDetailOpen(false)}
-      />
-    </div>
+        {notice && <p role="status">{notice}</p>}
+      </form>
+      {actionError && <p role="alert">{actionError}</p>}
+      <section className="business-card" aria-label="当前下载">
+        <h2>当前下载</h2>
+        {error ? <p role="alert">{error}</p>
+          : !items ? <p>正在读取下载状态…</p>
+            : items.length === 0 ? <p>当前没有下载</p>
+              : items.map(item => {
+                const progress = downloadProgress(item)
+                return (
+                  <div className="download-row" key={item.id}>
+                    <span>{downloadName(item)}</span>
+                    <span>{item.paused ? '已暂停 · ' : ''}{progress === undefined ? '大小未知' : `${progress}%`}</span>
+                    <button type="button" onClick={() => {
+                      setActionError('')
+                      void cancelBrowserDownload(item.id).catch(() => setActionError('无法取消此下载。'))
+                    }}>取消</button>
+                  </div>
+                )
+              })}
+      </section>
+    </main>
   )
 }

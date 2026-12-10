@@ -1,82 +1,52 @@
-/* Shared appearance and viewport behavior. Loaded after each App's local styles. */
 :root { --desktop-top: 20px; }
 html, body, #root { font-family: system-ui, 'Microsoft YaHei', sans-serif; }
-button, input, select, textarea { font: inherit; }
-button, select, input:not([type='checkbox']):not([type='radio']), textarea { min-height: 36px; }
-button:not(:disabled), select { cursor: pointer; }
+button, textarea { font: inherit; min-height: 36px; }
+button:not(:disabled) { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-:focus-visible { outline: 3px solid var(--focus-ring) !important; outline-offset: 2px; }
-.mt-window:focus { outline: none; }
-/* The window root receives programmatic focus on launch; only its controls need a visible focus ring. */
+:focus-visible { outline: 3px solid var(--window-focus-ring) !important; outline-offset: 2px; }
 .mt-window:focus-visible { outline: none !important; }
 .mt-window-header, .mt-resize-handle { touch-action: none; }
 .mt-main, .mt-windows { top: var(--desktop-top); }
-.mt-main { right: 20px; }
 .mt-windows { left: 72px; right: 20px; bottom: 16px; }
 .mt-window { min-width: 0; min-height: 0; }
-.mt-window-body { container-type: inline-size; }
-.mt-right-panel { top: var(--desktop-top); }
-.mt-main:has(.workspace-status) { right: 20px; bottom: 16px; overflow: auto; }
-.workspace-status { margin: 0; }
-.demo-projection { top: var(--desktop-top); }
 .mt-left-nav__section--apps { overflow-y: auto; min-height: 0; width: 100%; align-items: center; }
-.mt-left-nav__power-menu { width: 250px; color: #eff4fa; line-height: 1.6; }
-.demo-tool, .psd-panel, .transcode-main { overflow: auto; }
-.fm-actions, .fm-topbar, .psd-form { flex-wrap: wrap; }
-.fm-table { overflow-x: auto; }
-.fm-app .fm-head, .fm-app .fm-row { min-width: 650px; }
-.demo-tool p, [role='alert'], [role='status'] { overflow-wrap: anywhere; }
-.mt-window-status { flex-shrink: 0; white-space: nowrap; color: var(--color-text); }
-.mt-window-btn { min-width: 36px; color: var(--color-text); font-size: 20px; }
+.mt-window-btn { min-width: 36px; color: var(--window-text); }
 
-html[data-reduce-transparency='true'] :is(.mt-window, .mt-left-nav, .mt-launcher-overlay, .mt-launcher, .mt-right-panel, .rp-panel-content) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background-color: var(--window-surface-raised) !important; }
-html[data-high-contrast='true'] :is(.mt-window, .mt-window-body, .mt-window-header, .mt-window-body main, .mt-window-body aside, .rp-panel-content, .demo-tool, .settings-app) { background: #050b14 !important; color: #fff !important; }
-html[data-high-contrast='true'] .mt-window-body :is(p, span, label, small, strong, button, input, select, textarea, h2, h3) { color: #fff !important; background-color: #050b14 !important; border-color: #fff !important; }
-html[data-reduce-motion='true'] *, html[data-reduce-motion='true'] *::before, html[data-reduce-motion='true'] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-@supports not (backdrop-filter: blur(1px)) {
-  :root { --window-glass-filter: none; --window-floating-filter: none; --window-dialog-filter: none; --window-glass-navigation: var(--window-surface-raised); --window-glass-floating: var(--window-surface-raised); --window-glass-window: var(--window-surface-raised); --window-glass-dialog: var(--window-surface-raised); }
-  .mt-left-nav, .rp-panel-content { background-color: var(--window-surface-raised); }
+@media (prefers-reduced-transparency: reduce) {
+  .mt-window-body { background: var(--window-surface); }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
 @media (forced-colors: active) {
   .mt-desktop { background: Canvas; }
-  .mt-window, .rp-panel-content, .demo-tool, .mt-left-nav { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .mt-window, .mt-right-panel, .rp-card, .rp-panel-toggle, .mt-left-nav { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .mt-right-panel { --rp-text: CanvasText; --rp-muted: CanvasText; --rp-border: CanvasText; --rp-blue: Highlight; }
+  .rp-gauge-track { stroke: GrayText; }
   :focus-visible { outline: 3px solid Highlight !important; }
 }
 @media (max-width: 1100px) {
-  .mt-windows { left: 72px; right: 10px; bottom: 10px; }
+  .mt-windows { right: 10px; bottom: 10px; }
   .mt-window { inset: 0 !important; width: 100% !important; height: 100% !important; }
   .mt-window:not(.mt-window--active) { display: none; }
-  .mt-resize-handle { display: none; }
+  .mt-resize-handle, .mt-window-btn:is([title='最大化'], [title='还原']) { display: none; }
   .mt-main { right: 12px; }
-}
-@container (max-width: 700px) {
-  .app-resizable-sidebar-host { display: flex !important; flex-direction: column; overflow: auto; }
-  .app-resizable-sidebar { width: 100%; max-height: 140px; min-height: 70px; flex: 0 0 auto; overflow: auto; }
-  .app-sidebar-resize-handle { display: none; }
-  .fm-panel, .dl-panel, .psd-panel, .transcode-panel { min-height: 300px; flex: 1 0 auto; overflow: auto; }
-  .fm-actions { flex-wrap: wrap; }
-  .fm-action-btn span { display: inline; font-size: 12px; }
-  .fm-table { min-height: 200px; }
-  .psd-form { display: flex; flex-direction: column; }
-  .demo-tool { padding: 16px; }
 }
 @media (max-width: 600px) {
   :root { --desktop-top: 12px; }
   .mt-left-nav { top: auto; right: 12px; bottom: 8px; left: 12px; width: auto; height: 56px; flex-direction: row; padding: 0 var(--window-space-2); }
   .mt-left-nav__section { flex-direction: row; flex: 0 0 auto; gap: var(--window-space-1); }
-  .mt-left-nav__section--top, .mt-left-nav__section--bottom { margin: 0; }
+  .mt-left-nav__section--top { margin: 0; }
   .mt-left-nav__section--apps { width: auto; flex: 1 1 auto; flex-direction: row; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; }
   .mt-left-nav__sep { width: 1px; height: 22px; margin: 0 var(--window-space-2); }
-  .mt-left-nav__sep--bottom { margin: 0; }
-  .mt-left-nav__account-menu { bottom: 64px; left: auto; right: 0; width: min(250px, calc(100vw - 24px)); }
-  .mt-main { right: 12px; bottom: 76px; left: 12px; }
+  .mt-main { bottom: 76px; left: 12px; }
   .mt-windows { left: 6px; right: 6px; bottom: 72px; }
-  .demo-projection { top: auto; bottom: 10px; left: 70px; right: 12px; width: auto; max-height: 160px; }
   .mt-window-header { padding: 0 8px; }
-  .mt-window-brand img, .mt-window-status:not(.mt-window-mode), .mt-window-btn[title='最大化'], .mt-window-btn[title='还原'] { display: none; }
+  .mt-window-brand img { display: none; }
   .mt-window-controls { gap: 4px; }
   .mt-window-brand { font-size: 13px; }
-  .workspace-status { margin: 0; }
 }
-@media (pointer: coarse) { button, select, input:not([type='checkbox']):not([type='radio']) { min-height: 44px; }.mt-window-btn { min-width: 40px; } }
+@media (pointer: coarse) {
+  button { min-height: 44px; }
+  .mt-window-btn { min-width: 40px; }
+}

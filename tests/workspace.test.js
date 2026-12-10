@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/unas/src/platform/browser/browserDownloads.ts'
+
+test('the toolbar reuses the workspace tab with private tab metadata', async t => {
+  const workspaceUrl = 'chrome-extension://autooai/workspace.html'
+  const tabs = [{ id: 1, windowId: 1, status: 'complete' }]
+  const focused = []
+  let context
+  let click
+  let lock = Promise.resolve()
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request(_name, callback) {
+        const result = lock.then(callback)
+        lock = result.catch(() => {})
+        return result
+      },
+    },
+  })
+  globalThis.chrome = {
+    action: { onClicked: { addListener: listener => { click = listener } } },
+    runtime: {
+      getURL: () => workspaceUrl,
+      ContextType: { TAB: 'TAB' },
+      getContexts: async () => context ? [context] : [],
+    },
+    tabs: {
+      query: async () => tabs,
+      create: async ({ url }) => {
+        assert.equal(url, workspaceUrl)
+        const tab = { id: tabs.length + 1, windowId: 1, status: 'loading' }
+        tabs.push(tab)
+        return tab
+      },
+      update: async (id, options) => {
+        assert.deepEqual(options, { active: true })
+        const tab = tabs.find(tab => tab.id === id)
+        focused.push(id)
+        return tab
+      },
+    },
+    windows: { update: async (id, options) => assert.deepEqual([id, options], [1, { focused: true }]) },
+  }
+  t.after(() => { delete globalThis.chrome; delete navigator.locks })
+  await import('../extension/background.ts')
+  click()
+  click()
+  await lock
+  assert.equal(tabs.length, 2)
+  assert.deepEqual(focused, [2])
+
+  tabs[1].status = 'complete'
+  context = { tabId: 2, frameId: 0, documentUrl: workspaceUrl }
+  click()
+  await lock
+  assert.equal(tabs.length, 2)
+  assert.deepEqual(focused, [2, 2])
+})
+
+test('Chrome downloads reject unsupported URLs and expose or cancel only owned transfers', async t => {
+  const owned = { id: 1, state: 'in_progress', byExtensionId: 'autooai' }
+  const foreign = { id: 2, state: 'in_progress', byExtensionId: 'another-extension' }
+  const cancelled = []
+  globalThis.chrome = {
+    runtime: { id: 'autooai' },
+    downloads: {
+      search: async ({ id }) => [owned, foreign].filter(item => id === undefined || item.id === id),
+      download: async ({ url }) => { assert.equal(url, 'https://example.com/asset.zip'); return 1 },
+      cancel: async id => cancelled.push(id),
+    },
+  }
+  t.after(() => { delete globalThis.chrome })
+
+  for (const url of ['file:///asset.zip', 'https://example.com/playlist.m3u8', 'http://example.com/asset.zip', 'https://user:secret@example.com/asset.zip']) {
+    assert.throws(() => startBrowserDownload(url), /文件直链/)
+  }
+  assert.equal(await startBrowserDownload('https://example.com/asset.zip'), 1)
+  assert.deepEqual(await listActiveDownloads(), [owned])
+  await assert.rejects(cancelBrowserDownload(foreign.id), /只能取消/)
+  await cancelBrowserDownload(owned.id)
+  assert.deepEqual(cancelled, [owned.id])
+})

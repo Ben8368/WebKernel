@@ -1,14 +1,11 @@
 ﻿import { create } from 'zustand'
 
-import { getAppMetadata } from 'unas-src/shell/launcher/appRegistry'
-import { DEFAULT_WINDOW_PRESET } from 'unas-src/shell/launcher/appPresentation'
-import { launchStatus } from 'unas-src/platform/workspace/launchStatus'
-import { canCloseWindow } from 'unas-src/shared/window-close/windowCloseGuards'
+import type { AppId } from 'unas-src/shell/apps/appRegistry'
+import { DEFAULT_WINDOW_PRESET } from 'unas-src/shell/windows/appPresentation'
 
 export interface DesktopWindowState {
   id: string
-  appType: string
-  title: string
+  appType: AppId
   width: number
   height: number
   x: number
@@ -21,15 +18,13 @@ export interface DesktopWindowState {
 interface WindowStore {
   windows: DesktopWindowState[]
   maxZ: number
-  openWindow: (appType: string, title?: string) => void
+  openWindow: (appType: AppId) => void
   closeWindow: (id: string) => void
   minimizeWindow: (id: string) => void
   maximizeWindow: (id: string) => void
   focusWindow: (id: string) => void
   dragWindow: (id: string, x: number, y: number) => void
   resizeWindow: (id: string, width: number, height: number) => void
-  hasWindow: (appType: string) => boolean
-  getWindowByType: (appType: string) => DesktopWindowState | undefined
 }
 
 let counter = 0
@@ -38,9 +33,8 @@ export const useWindowStore = create<WindowStore>()((set, get) => ({
   windows: [],
   maxZ: 100,
 
-  openWindow: (appType, title) => {
-    if (!getAppMetadata(appType)) { launchStatus.set('此 App 不在受支持的注册表中。'); return }
-    const existing = get().getWindowByType(appType)
+  openWindow: (appType) => {
+    const existing = get().windows.find(window => window.appType === appType)
     if (existing) {
       if (existing.isMinimized) {
         set((s) => ({ windows: s.windows.map((w) => w.id === existing.id ? { ...w, isMinimized: false } : w) }))
@@ -53,12 +47,10 @@ export const useWindowStore = create<WindowStore>()((set, get) => ({
     const newZ = get().maxZ + 1
     const offset = (count % 5) * 30
     const preset = DEFAULT_WINDOW_PRESET
-    const appTitle = title || getAppMetadata(appType)?.title || appType
     set((s) => ({
       windows: [...s.windows, {
         id,
         appType,
-        title: appTitle,
         width: preset.width,
         height: preset.height,
         x: preset.x + offset,
@@ -71,7 +63,7 @@ export const useWindowStore = create<WindowStore>()((set, get) => ({
     }))
   },
 
-  closeWindow: (id) => { if (canCloseWindow(id)) set((s) => ({ windows: s.windows.filter((w) => w.id !== id) })) },
+  closeWindow: (id) => set((s) => ({ windows: s.windows.filter((w) => w.id !== id) })),
 
   minimizeWindow: (id) => set((s) => ({
     windows: s.windows.map((w) => w.id === id ? { ...w, isMinimized: true } : w),
@@ -96,7 +88,4 @@ export const useWindowStore = create<WindowStore>()((set, get) => ({
     windows: s.windows.map((w) => w.id === id && !w.isMaximized ? { ...w, width, height } : w),
   })),
 
-  hasWindow: (appType) => get().windows.some((w) => w.appType === appType),
-
-  getWindowByType: (appType) => get().windows.find((w) => w.appType === appType),
 }))

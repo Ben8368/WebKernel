@@ -98,7 +98,6 @@ const commonBuildOptions = {
   target: "chrome120",
   alias: {
     "unas-src": resolve(sourceDir, "unas/src"),
-    "#contracts": resolve(sourceDir, "unas/contracts/index.ts"),
   },
 };
 await build({
@@ -110,12 +109,15 @@ await build({
   ...commonBuildOptions,
   entryPoints: {
     workspace: resolve(sourceDir, "unas/src/shell/app/extensionPageBootstrap.ts"),
-    "archive-worker": resolve(sourceDir, "unas/src/platform/archive/archiveExtraction.worker.ts"),
   },
   splitting: true,
   format: "esm",
   jsx: "automatic",
   define: {"process.env.NODE_ENV": JSON.stringify("production")},
+});
+await build({
+  ...commonBuildOptions,
+  entryPoints: { workspace: resolve(sourceDir, "unas/src/shared/styles/globals.css") },
 });
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

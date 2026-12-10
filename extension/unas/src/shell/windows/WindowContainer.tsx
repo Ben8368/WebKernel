@@ -1,35 +1,21 @@
-import { getRegisteredApp } from 'unas-src/shell/launcher/appRegistry'
-import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { getRegisteredApp } from 'unas-src/shell/apps/appRegistry'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 import { AppWindow } from 'unas-src/shell/windows/AppWindow'
-import { WorkspaceAppContent } from 'unas-src/shell/windows/WorkspaceAppContent'
-import { WindowCloseScope } from 'unas-src/shared/window-close/WindowCloseScope'
-import { isWorkspaceApp } from 'unas-src/platform/workspace/workspaceRouter'
 import { useWindowStore } from 'unas-src/shell/windows/windowStore'
-import { useSystemStore } from 'unas-src/shared/preferences/store'
 
 export function WindowContainer() {
   const { windows, closeWindow, minimizeWindow, maximizeWindow, focusWindow, dragWindow, resizeWindow } = useWindowStore()
   const maxZ = Math.max(0, ...windows.filter((w) => !w.isMinimized).map((w) => w.zIndex))
   const container = useRef<HTMLDivElement>(null)
-  const previousActiveId = useRef<string | undefined>(undefined)
-  const showLauncher = useSystemStore((state) => state.showLauncher)
-  const activeId = windows.find((w) => !w.isMinimized && w.zIndex === maxZ)?.id
-  // Focus active windows, but do not force the launcher button on initial page load.
-  // When a window closes, returning focus to the launcher preserves keyboard flow.
+  const previousApp = useRef<string | undefined>(undefined)
+  const activeApp = windows.find(w => !w.isMinimized && w.zIndex === maxZ)?.appType
   useLayoutEffect(() => {
-    const active = container.current?.querySelector<HTMLElement>('.mt-window--active:not([hidden]):not([data-launch-pending])')
-    if (showLauncher) {
-      previousActiveId.current = activeId
-      return
+    if (!activeApp && previousApp.current && (document.activeElement === document.body || container.current?.contains(document.activeElement))) {
+      document.getElementById('desktop-' + previousApp.current)?.focus({ preventScroll: true })
     }
-    if (active) {
-      if (!active.contains(document.activeElement)) active.focus({ preventScroll: true })
-    } else if (previousActiveId.current && (document.activeElement === document.body || container.current?.contains(document.activeElement))) {
-      document.querySelector<HTMLButtonElement>('[aria-label="所有应用"]')?.focus({ preventScroll: true })
-    }
-    previousActiveId.current = activeId
-  }, [activeId, showLauncher])
+    previousApp.current = activeApp
+  }, [activeApp])
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (!event.altKey) return
@@ -51,14 +37,12 @@ export function WindowContainer() {
     <div ref={container} className="mt-windows">
       {windows.map((w) => {
         const registeredApp = getRegisteredApp(w.appType)
-        if (!registeredApp) return null
         const C = registeredApp.component
-        const HeaderStatus = registeredApp.headerStatus
         return (
           <AppWindow
             key={w.id}
             windowId={w.id}
-            title={registeredApp.title || w.title}
+            title={registeredApp.title}
             width={w.width}
             height={w.height}
             x={w.x}
@@ -68,7 +52,6 @@ export function WindowContainer() {
             isActive={!w.isMinimized && w.zIndex === maxZ}
             zIndex={w.zIndex}
             appType={w.appType}
-            headerStatus={HeaderStatus ? <Suspense fallback={null}><HeaderStatus /></Suspense> : undefined}
             onClose={closeWindow}
             onMinimize={minimizeWindow}
             onMaximize={maximizeWindow}
@@ -76,9 +59,7 @@ export function WindowContainer() {
             onDrag={dragWindow}
             onResize={resizeWindow}
           >
-            <WindowCloseScope.Provider value={w.id}>
-              {isWorkspaceApp(w.appType) ? <WorkspaceAppContent><C /></WorkspaceAppContent> : <C />}
-            </WindowCloseScope.Provider>
+            <C />
           </AppWindow>
         )
       })}

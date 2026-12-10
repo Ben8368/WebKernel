@@ -1,7 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { AppLoadBoundary } from './AppLoadBoundary'
 import { DesktopWindow } from 'unas-src/shell/windows/Window'
-import { useSystemStore } from 'unas-src/shared/preferences/store'
 
 function ReadyContent({ onReady, children }: { onReady: () => void; children: ReactNode }) {
   useLayoutEffect(onReady, [onReady])
@@ -20,7 +19,7 @@ export function AppWindow(props: ComponentProps<typeof DesktopWindow>) {
     return () => clearTimeout(timer)
   }, [ready])
   useLayoutEffect(() => {
-    if (!revealed || props.isMinimized || !props.isActive || useSystemStore.getState().showLauncher) return
+    if (!revealed || props.isMinimized || !props.isActive) return
     const active = document.querySelector<HTMLElement>('.mt-window--active:not([hidden])')
     if (active && !active.contains(document.activeElement)) active.focus({ preventScroll: true })
   }, [revealed, props.isActive, props.isMinimized])
