@@ -1,0 +1,35 @@
+language: zh-CN
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  path_instructions:
+    - path: "extension/lib/core-*.ts"
+      instructions: >
+        Focus on signature verification, version checks, runtime authorization,
+        malformed data, and fail-closed behavior.
+    - path: "extension/adapters/**"
+      instructions: >
+        Focus on resilient DOM interaction, page changes, duplicate actions,
+        and preserving safe task behavior when a site changes.
+    - path: "extension/panel.ts"
+      instructions: >
+        Focus on task-state transitions, recovery, duplicate submission, and
+        preserving results after failures.
+    - path: "extension/manifest.json"
+      instructions: >
+        Focus on least-privilege extension permissions and content security
+        policy changes.
+    - path: "scripts/**"
+      instructions: >
+        Focus on reproducible builds, package contents, signatures, hashes,
+        and preventing signing secrets from being logged or exposed.
+    - path: ".github/workflows/**"
+      instructions: >
+        Focus on least-privilege permissions, pinned actions, release-event
+        trust boundaries, signing secrets, and artifact integrity.
