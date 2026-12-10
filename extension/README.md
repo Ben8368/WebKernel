@@ -1,7 +1,7 @@
-# AutoOAI Extension
+# AutoOAI 扩展源码
 
-This folder contains the TypeScript source and static assets for the MV3 extension. `npm run build` compiles the TypeScript entry points to JavaScript and copies only runtime assets into `dist/AutoOAI/`.
+本目录是 MV3 扩展的 TypeScript 源码和静态资源。`npm run build` 将 TypeScript 入口编译为 JavaScript，并只把运行所需的资源复制到 `dist/AutoOAI/`。
 
-Prompt generation and reply parsing run locally in the signed Rust/Wasm runtime distributed by the `oai-ads-workflow-core` GitHub Releases. The extension fetches the public runtime switch and latest stable release, verifies the RSA-signed manifest, validates the Wasm SHA-256 and ABI, then runs the module without Chrome API or network imports.
+提示词生成和回复解析在本地运行的签名 Rust/Wasm 运行时中完成，运行时由 `oai-ads-workflow-core` 的 GitHub Releases 分发。扩展读取公开运行开关和对应版本的 Release，验证 RSA 签名的运行清单，校验 Wasm 的 SHA-256 与 ABI，然后在不提供任何 Chrome API 或网络 import 的情况下运行该模块。
 
-The unsigned development build is for UI inspection. A signed GitHub Release is required to use the core engine.
+未签名的开发构建仅用于查看界面；使用核心引擎需要安装 GitHub Release 提供的签名版本。
