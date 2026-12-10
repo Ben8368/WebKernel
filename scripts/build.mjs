@@ -2,6 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
@@ -10,6 +11,7 @@ const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json
 const { artifactName } = packageJson;
 const isRelease = process.argv.includes("--release");
 const releaseLengthMs = 30 * 24 * 60 * 60 * 1000;
+let buildSigningPublicKeyB64 = "";
 
 if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
   throw new Error("package.json artifactName must be a valid build directory name.");
@@ -21,19 +23,19 @@ if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version)
 }
 
 const meta = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   projectName: packageJson.name,
   version: packageJson.version,
   buildId: "",
   releasedAt: "",
   expiresAt: "",
-  coreApiUrl: "",
+  signature: "",
 };
 
 const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), "utf8"));
 manifest.version = packageJson.version;
 if (isRelease) {
-  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, CORE_API_URL, BUILD_SIGNING_PRIVATE_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
+  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
   if (GITHUB_EVENT_NAME !== "release" || !GITHUB_EVENT_PATH) {
     throw new Error("Release packaging requires the GitHub release.published event.");
   }
@@ -48,23 +50,22 @@ if (isRelease) {
   const expiresAt = releasedAt + releaseLengthMs;
   const now = Date.now();
   if (releasedAt > now || now >= expiresAt) throw new Error("GitHub Release is outside its 30-day lease.");
-  if (!CORE_API_URL || !BUILD_SIGNING_PRIVATE_KEY_B64 || !CHROME_EXTENSION_PUBLIC_KEY_B64) {
-    throw new Error("Release packaging requires CORE_API_URL, BUILD_SIGNING_PRIVATE_KEY_B64 and CHROME_EXTENSION_PUBLIC_KEY_B64.");
-  }
-  const api = new URL(CORE_API_URL);
-  if (api.protocol !== "https:" || api.pathname !== "/" || api.search || api.hash || api.username || api.password) {
-    throw new Error("CORE_API_URL must be an HTTPS origin.");
+  if (!BUILD_SIGNING_PRIVATE_KEY_B64 || !CORE_RUNTIME_PUBLIC_KEY_B64 || !CHROME_EXTENSION_PUBLIC_KEY_B64) {
+    throw new Error("Release packaging requires the signing, Core runtime and Chrome extension public keys.");
   }
   meta.buildId = `github-release-${release.id}`;
   meta.releasedAt = new Date(releasedAt).toISOString();
   meta.expiresAt = new Date(expiresAt).toISOString();
-  meta.coreApiUrl = api.origin;
-
   const privateKey = createPrivateKey(Buffer.from(BUILD_SIGNING_PRIVATE_KEY_B64, "base64").toString("utf8"));
   if (privateKey.asymmetricKeyType !== "rsa") {
     throw new Error("BUILD_SIGNING_PRIVATE_KEY_B64 must contain an RSA private key in PEM format.");
   }
-  meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(meta)), privateKey).toString("base64");
+  const signedFields = { ...meta };
+  delete signedFields.signature;
+  meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(signedFields)), privateKey).toString("base64");
+  buildSigningPublicKeyB64 = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
+  const runtimeKey = createPublicKey({ key: Buffer.from(CORE_RUNTIME_PUBLIC_KEY_B64, "base64"), format: "der", type: "spki" });
+  if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
 
   const chromePublicKey = createPublicKey({
     key: Buffer.from(CHROME_EXTENSION_PUBLIC_KEY_B64, "base64"),
@@ -74,7 +75,6 @@ if (isRelease) {
   if (chromePublicKey.asymmetricKeyType !== "rsa") throw new Error("CHROME_EXTENSION_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
   const publicKeyDer = chromePublicKey.export({ format: "der", type: "spki" });
   manifest.key = publicKeyDer.toString("base64");
-  manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), `${api.origin}/*`])];
   const extensionId = createHash("sha256").update(publicKeyDer).digest("hex").slice(0, 32)
     .replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + Number.parseInt(digit, 16)));
   console.log(`Extension origin: chrome-extension://${extensionId}`);
@@ -90,7 +90,24 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
-await cp(sourceDir, outputDir, { recursive: true });
+await cp(sourceDir, outputDir, { recursive: true, filter: path => !path.endsWith(".ts") });
+await build({
+  entryPoints: {
+    background: resolve(sourceDir, "background.ts"),
+    overlay: resolve(sourceDir, "overlay.ts"),
+    "panel-entry": resolve(sourceDir, "panel-entry.ts"),
+  },
+  outdir: outputDir,
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "chrome120",
+  sourcemap: false,
+  define: {
+    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKeyB64),
+    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(process.env.CORE_RUNTIME_PUBLIC_KEY_B64 || ""),
+  },
+});
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 

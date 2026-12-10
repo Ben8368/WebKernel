@@ -4,13 +4,18 @@
   "version": "0.1.0",
   "description": "OpenAI Ads Workflow",
   "minimum_chrome_version": "120",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
   "permissions": ["activeTab", "storage", "scripting", "tabs"],
   "host_permissions": [
     "https://www.xiaohongshu.com/*",
     "https://www.doubao.com/*",
     "https://*.xhscdn.com/*",
     "https://*.xiaohongshu.com/*",
-    "https://raw.githubusercontent.com/*"
+    "https://raw.githubusercontent.com/*",
+    "https://github.com/*",
+    "https://*.githubusercontent.com/*"
   ],
   "background": {"service_worker": "background.js"},
   "action": {

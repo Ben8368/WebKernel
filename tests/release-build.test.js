@@ -8,6 +8,7 @@ import test from "node:test";
 
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const runtimePublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 const chromeKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 
 async function fixture(t) {
@@ -16,7 +17,7 @@ async function fixture(t) {
     assert.equal(dirname(root), resolve(tmpdir()));
     await rm(root, { recursive: true, force: true });
   });
-  for (const path of ["extension", "scripts", "package.json"]) {
+  for (const path of ["extension", "scripts", "package.json", "node_modules"]) {
     await cp(new URL(`../${path}`, import.meta.url), join(root, path), { recursive: true });
   }
   const eventPath = join(root, "event.json");
@@ -26,7 +27,7 @@ async function fixture(t) {
       ...process.env,
       GITHUB_EVENT_NAME: "release",
       GITHUB_EVENT_PATH: eventPath,
-      CORE_API_URL: "https://core.example.invalid",
+      CORE_RUNTIME_PUBLIC_KEY_B64: runtimePublicKey.export({ type: "spki", format: "der" }).toString("base64"),
       BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64"),
       CHROME_EXTENSION_PUBLIC_KEY_B64: chromeKey.export({ type: "spki", format: "der" }).toString("base64"),
     },
@@ -51,6 +52,7 @@ test("release metadata is tied to the published release and is stable when rebui
   const result = run(copy, args);
   assert.equal(result.status, 0, result.stderr);
   const { signature, ...meta } = await readJson(join(copy.output, "build-meta.json"));
+  assert.equal(meta.schemaVersion, 3);
   assert.equal(meta.projectName, "oai-ads-workflow");
   assert.equal(meta.releasedAt, copy.releasedAt);
   assert.equal(Date.parse(meta.expiresAt) - Date.parse(meta.releasedAt), 30 * 24 * 60 * 60 * 1000);
@@ -59,7 +61,7 @@ test("release metadata is tied to the published release and is stable when rebui
   const manifest = await readJson(join(copy.output, "manifest.json"));
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
-  assert.ok(manifest.host_permissions.includes("https://core.example.invalid/*"));
+  assert.ok(manifest.host_permissions.includes("https://github.com/*"));
 
   const rebuild = run(copy, args);
   assert.equal(rebuild.status, 0, rebuild.stderr);
@@ -79,7 +81,7 @@ test("development builds stay unsigned and draft, expired or mismatched releases
   assert.equal(development.status, 0, development.stderr);
   const meta = await readJson(join(copy.output, "build-meta.json"));
   assert.equal(meta.signature, "");
-  assert.equal(meta.coreApiUrl, "");
+  assert.equal(meta.schemaVersion, 3);
   for (const change of [{ draft: true }, { tag_name: "v999.0.0" }, { published_at: "2000-01-01T00:00:00.000Z" }]) {
     await copy.writeEvent({ action: "published", release: { ...base, ...change } });
     assert.equal(run(copy, ["scripts/build.mjs", "--release"]).status, 1);

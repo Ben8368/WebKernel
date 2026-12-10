@@ -1,0 +1,32 @@
+const configUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json';
+
+function compareVersions(left: string, right: string): number {
+  const a = left.split('.').map(Number), b = right.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
+  return 0;
+}
+
+export async function loadCoreConfig(): Promise<any> {
+  let response: Response;
+  try {
+    response = await fetch(configUrl, {
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    throw new Error('无法从 GitHub 读取核心仓库配置，请检查网络后重试。');
+  }
+  if (response.status === 404) throw new Error('核心仓库未公开或运行配置不可访问，核验任务已停用。');
+  if (!response.ok) throw new Error(`GitHub 核心配置读取失败 (HTTP ${response.status})。`);
+  const config = await response.json().catch(() => null);
+  if (config?.schemaVersion !== 2 || typeof config.enabled !== 'boolean'
+    || !/^\d+\.\d+\.\d+$/.test(config.minimumExtensionVersion || '')
+    || !/^\d+\.\d+\.\d+$/.test(config.minimumCoreVersion || '')
+    || !/^\d+\.\d+\.\d+$/.test(config.latestCoreVersion || '') || !config.releaseWindows
+    || typeof config.releaseWindows !== 'object' || !Array.isArray(config.revokedBuildIds)) {
+    throw new Error('GitHub 核心配置格式无效，或需要更新扩展。');
+  }
+  if (!config.enabled) throw new Error(config.maintenanceMessage?.trim() || '核心仓库已暂停核验任务。');
+  const version = chrome.runtime.getManifest().version;
+  if (compareVersions(version, config.minimumExtensionVersion) < 0) throw new Error('扩展版本过旧，请下载最新 GitHub Release。');
+  return config;
+}

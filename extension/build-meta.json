@@ -1,10 +1,9 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "projectName": "oai-ads-workflow",
   "version": "0.1.0",
   "buildId": "",
   "releasedAt": "",
   "expiresAt": "",
-  "coreApiUrl": "",
   "signature": ""
 }

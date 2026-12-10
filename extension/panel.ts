@@ -1,10 +1,10 @@
-import {sleep,searchUrl,AI_URL,parseCSV,placesFromRows,makeJobs,statuses,exportCSV} from './lib/workflow-data.js';
-import {assertCoreReady,getCorePrompt,parseCoreReply} from './lib/core-client.js';
-import {getBuildMetadata} from './lib/build-metadata.js';
-import {readXlsx} from './lib/xlsx.js';
-import {readSearch} from './adapters/xhs.js';
-import {doubaoPage} from './adapters/doubao.js';
-const $=id=>document.getElementById(id);
+import {sleep,searchUrl,AI_URL,parseCSV,placesFromRows,makeJobs,statuses,exportCSV} from './lib/workflow-data';
+import {assertCoreReady,getCorePrompt,parseCoreReply} from './lib/core-client';
+import {getBuildMetadata} from './lib/build-metadata';
+import {readXlsx} from './lib/xlsx';
+import {readSearch} from './adapters/xhs';
+import {doubaoPage} from './adapters/doubao';
+const $=(id:string):any=>document.getElementById(id);
 const defaults={card:'section.note-item, div.note-item',cover:'a.cover img, img.cover, a[href*="/explore/"] img, a[href*="/search_result/"] img',editor:'textarea.semi-input-textarea, textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"][data-placeholder]',send:'[data-testid="chat_input_send_button"], [data-testid="send_button"], button[aria-label="发送"], button[title="发送"], [role="button"][aria-label="发送"], button[aria-label="Send"]',composer:'',attachments:'',reply:'[data-testid*="assistant"], [data-message-role="assistant"], [data-role="assistant"], [class*="markdown"]',delay:8,timeout:240};
 const fields={card:'小红书笔记卡片',cover:'小红书卡片封面',editor:'豆包输入框',send:'豆包发送按钮',composer:'豆包输入区容器（可选）',attachments:'豆包单张附件预览（可选）',reply:'豆包回复区域',delay:'地点间隔（秒，至少 8）',timeout:'回复超时（秒，60–600）'};
 let jobs=[],config={...defaults},running=false,stop=false,searchTab=null;
@@ -41,8 +41,8 @@ function interrupted() {
   }
   return Boolean(interruptedJobs.length);
 }
-function elem(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
-function safeLink(text,url){try{const u=new URL(url);if(u.protocol!=='https:'||!/(^|\.)(xiaohongshu\.com|xhscdn\.com|doubao\.com)$/.test(u.hostname))return null;const a=elem('a',text);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return null;}}
+function elem(tag:string,text?:string,cls?:string):any{const e:any=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function safeLink(text,url){try{const u=new URL(url);if(u.protocol!=='https:'||!/(^|\.)(xiaohongshu\.com|xhscdn\.com|doubao\.com)$/.test(u.hostname))return null;const a=document.createElement('a');a.textContent=text;a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return null;}}
 const phaseLabels = {sending: '发送给豆包', reply: '等待豆包回复'};
 
 function render() {
@@ -158,8 +158,8 @@ $('retry').onclick=()=>guard(async()=>{let count=0;for(const j of jobs)if(j.stat
 $('export').onclick=()=>{const blob=new Blob([exportCSV(jobs)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=elem('a');a.href=url;a.download=`地点核验_${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);};
 $('pause').onclick=()=>{stop=true;setStatus('正在暂停；已经发出的豆包请求无法撤回。');};
 function checkStop(){if(stop)throw Error('用户暂停');}
-async function waitFor(fn,ms,description){const end=Date.now()+ms;let last='';while(Date.now()<end){checkStop();const value=await fn();if(value?.error)throw Error(value.error);if(value?.ok)return value.value;last=value?.reason||last;await sleep(1000);}throw Error(description+'超时'+(last?'：'+last:''));}
-async function inject(tabId,func,args){const [r]=await chrome.scripting.executeScript({target:{tabId},world:'MAIN',func,args});if(!r||r.result===undefined)throw Error('网页未返回数据，请检查标签页是否仍打开');return r.result;}
+async function waitFor(fn:()=>Promise<any>,ms:number,description:string):Promise<any>{const end=Date.now()+ms;let last='';while(Date.now()<end){checkStop();const value:any=await fn();if(value?.error)throw Error(value.error);if(value?.ok)return value.value;last=value?.reason||last;await sleep(1000);}throw Error(description+'超时'+(last?'：'+last:''));}
+async function inject(tabId,func,args):Promise<any>{const [r]=await chrome.scripting.executeScript({target:{tabId},world:'MAIN',func,args});if(!r||r.result===undefined)throw Error('网页未返回数据，请检查标签页是否仍打开');return r.result;}
 async function waitTab(tabId,host){return waitFor(async()=>{const t=await chrome.tabs.get(tabId);if(t.status!=='complete'||!t.url)return {};let u;try{u=new URL(t.url);}catch{return {};};if(u.hostname!==host)return {error:'网页跳转到其他站点，请检查登录状态'};return {ok:true,value:t};},45000,'网页加载');}
 async function phase(j,p){j.phase=p;setStatus(`${j.place} · ${phaseLabels[p]||p}`);await persist();render();checkStop();}
 async function openSearch(place){let t;if(searchTab!==null){try{t=await chrome.tabs.get(searchTab);if(new URL(t.url).hostname!=='www.xiaohongshu.com')t=null;}catch{t=null;}}if(!t)t=await chrome.tabs.create({url:searchUrl(place),active:true});else t=await chrome.tabs.update(t.id,{url:searchUrl(place),active:true});searchTab=t.id;await persist();await waitTab(t.id,'www.xiaohongshu.com');return t.id;}
@@ -267,7 +267,7 @@ async function runJob(j) {
 }
 $("start").onclick=()=>guard(async()=>{if(!$('consent').checked)throw Error('请确认图片使用及提交授权');if(!jobs.some(j=>j.status==='pending'))throw Error('没有待处理地点');running=true;stop=false;render();try{for(const j of jobs.filter(j=>j.status==='pending')){if(stop)break;try{await runJob(j);}catch(e){j.status=['sending','reply'].includes(j.phase)?'uncertain':'failed';j.error=e.message||String(e);await persist();render();setStatus(`已暂停：${j.place}\n${j.error}`);break;}if(jobs.some(x=>x.status==='pending')){setStatus(`当前地点已完成，下一个地点将在 ${config.delay} 秒后开始`);for(let i=0;i<config.delay&&!stop;i++)await sleep(1000);}}if(!jobs.some(j=>j.status==='pending')&&jobs.every(j=>j.status==='done'))setStatus('全部地点已核验完成');else if(stop)setStatus('已暂停；可继续待处理任务。');}finally{running=false;stop=false;render();}});
 async function recover(id){const j=jobs.find(x=>x.id===id);if(!j||j.status!=='uncertain')return;await ensureEngineReady();running=true;stop=false;render();try{let tab;try{tab=await chrome.tabs.get(j.aiTab);if(!tab.url.startsWith('https://www.doubao.com/chat'))tab=null;}catch{}if(!tab){if(!j.aiUrl||new URL(j.aiUrl).pathname.replace(/\/$/,'')==='/chat')throw Error('原会话标签已关闭且无专属会话地址，请人工核对');tab=await chrome.tabs.create({url:j.aiUrl,active:true});}await waitTab(tab.id,'www.doubao.com');setStatus('只读取已有回复，不发送新消息');j.results=await readReply(j,tab.id,Math.min(60000,config.timeout*1000));j.status='done';j.error='';j.phase='';await persist();setStatus('已恢复回复');}catch(e){j.error=e.message;await persist();setStatus('未能恢复：'+e.message);}finally{running=false;stop=false;render();}}
-const tabs = [...document.querySelectorAll('.tab')];
+const tabs = [...document.querySelectorAll<HTMLButtonElement>('.tab')];
 function selectTab(active, {focus = false} = {}) {
   for (const tab of tabs) {
     const selected = tab === active;
@@ -300,7 +300,7 @@ const systemTheme = matchMedia('(prefers-color-scheme: light)');
 const pageOrigin = window.parent !== window ? location.ancestorOrigins[0] : null;
 let pageTheme = new URLSearchParams(location.hash.slice(1)).get('theme');
 
-function notifyOverlay(type, data) {
+function notifyOverlay(type, data = {}) {
   if (pageOrigin) window.parent.postMessage({type, ...data}, pageOrigin);
 }
 
