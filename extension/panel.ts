@@ -11,10 +11,12 @@ import {doubaoPage} from './adapters/doubao';
 const $=(id:string):any=>document.getElementById(id);
 const defaults={card:'section.note-item, div.note-item',cover:'a.cover img, img.cover, a[href*="/explore/"] img, a[href*="/search_result/"] img',editor:'textarea.semi-input-textarea, textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"][data-placeholder]',send:'[data-testid="chat_input_send_button"], [data-testid="send_button"], button[aria-label="发送"], button[title="发送"], [role="button"][aria-label="发送"], button[aria-label="Send"]',composer:'',attachments:'',reply:'[data-testid*="assistant"], [data-message-role="assistant"], [data-role="assistant"], [class*="markdown"]',delay:8,timeout:240};
 const fields={card:'小红书笔记卡片',cover:'小红书卡片封面',editor:'豆包输入框',send:'豆包发送按钮',composer:'豆包输入区容器（可选）',attachments:'豆包单张附件预览（可选）',reply:'豆包回复区域',delay:'地点间隔（秒，至少 8）',timeout:'回复超时（秒，60–600）'};
-let jobs=[],config={...defaults},running=false,stop=false,searchTab=null;
+type Job = ReturnType<typeof makeJobs>[number];
+let jobs: Job[] = [];
+let config={...defaults},running=false,stop=false,searchTab=null;
 const hostTabId = document.documentElement.dataset.hostTabId;
 const overlayHostTabId = hostTabId === undefined ? null : Number(hostTabId);
-const unsavedResults = new Map();
+const unsavedResults = new Map<string, Map<string, Job>>();
 let applyingChanges = false;
 const setStatus=message=>{$('status').textContent=message;};
 function setEngineStatus(state, message, detail='') {
@@ -47,23 +49,34 @@ async function persist() {
   }
 }
 
-async function completeJob(job, results) {
+async function completeJob(job: Job, results) {
   Object.assign(job, {results, status: 'done', error: '', phase: ''});
+  const attempts = unsavedResults.get(job.id) ?? new Map<string, Job>();
   try {
     await persist();
-    unsavedResults.delete(job.id);
+    attempts.delete(job.token);
+    if (!attempts.size) unsavedResults.delete(job.id);
   } catch (error) {
-    unsavedResults.set(job.id, {...job});
+    attempts.set(job.token, {...job});
+    unsavedResults.set(job.id, attempts);
     throw error;
   }
 }
 
 function jobsForExport() {
   const exported = new Map(jobs.map(job => [job.id, job]));
-  for (const [id, job] of unsavedResults) {
-    if (exported.get(id)?.status !== 'done') exported.set(id, job);
+  const historical: Job[] = [];
+  for (const [id, attempts] of unsavedResults) {
+    const current = exported.get(id);
+    for (const [token, snapshot] of attempts) {
+      if (current?.token !== token) {
+        historical.push({...snapshot, status: 'historical'});
+      } else if (current.status !== 'done') {
+        exported.set(id, snapshot);
+      }
+    }
   }
-  return [...exported.values()];
+  return [...exported.values(), ...historical];
 }
 function restoreState(saved) {
   jobs = Array.isArray(saved?.jobs) ? saved.jobs : [];
@@ -109,9 +122,13 @@ function render() {
     article.append(heading);
     if (job.phase && job.status === 'running') article.append(elem('p', phaseLabels[job.phase] || job.phase, 'hint'));
     if (job.error) article.append(elem('p', job.error, 'hint job-error'));
-    const unsaved = unsavedResults.get(job.id);
+    const attempts = unsavedResults.get(job.id);
+    const unsaved = attempts?.get(job.token);
     if (unsaved && job.status !== 'done') {
       article.append(elem('p', '本次结果暂存在面板，关闭前请先导出。', 'hint job-error'));
+    }
+    if (attempts && attempts.size > (unsaved ? 1 : 0)) {
+      article.append(elem('p', '历史核验结果暂存在面板，关闭前请先导出。', 'hint job-error'));
     }
     const conversation = safeLink('打开豆包会话', job.aiUrl);
     if (conversation) article.append(conversation);
@@ -122,7 +139,7 @@ function render() {
       details.open = opened.has(job.id);
       details.append(elem('summary', `图片及核验结果（${job.sources.length}）`));
       for (const [index, source] of job.sources.entries()) {
-        const results = job.status !== 'done' && unsaved?.token === job.token ? unsaved.results : job.results;
+        const results = job.status !== 'done' && unsaved ? unsaved.results : job.results;
         const result = results.find(item => item.index === index + 1);
         const label = result ? `${result.result} · ${result.confidence}` : '待核验';
         const box = elem('div', undefined, 'result');
@@ -167,7 +184,7 @@ async function guard(fn, reportError = setStatus) {
       if (!lock) throw Error('另一个浮窗正在执行任务，请稍后再试。');
       await load();
       try {
-        interrupted();
+        if (interrupted()) await persist();
         await fn();
       } catch (error) {
         if (error instanceof StorageWriteError) {
