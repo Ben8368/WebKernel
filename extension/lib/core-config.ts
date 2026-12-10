@@ -19,7 +19,8 @@ export async function loadCoreConfig(): Promise<any> {
   if (!response.ok) throw new Error(`GitHub 核心配置读取失败 (HTTP ${response.status})。`);
   const config = await response.json().catch(() => null);
   if (config?.schemaVersion !== 2 || typeof config.enabled !== 'boolean'
-    || typeof config.minimumExtensionVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(config.minimumCoreVersion || '')
+    || !/^\d+\.\d+\.\d+$/.test(config.minimumExtensionVersion || '')
+    || !/^\d+\.\d+\.\d+$/.test(config.minimumCoreVersion || '')
     || !/^\d+\.\d+\.\d+$/.test(config.latestCoreVersion || '') || !config.releaseWindows
     || typeof config.releaseWindows !== 'object' || !Array.isArray(config.revokedBuildIds)) {
     throw new Error('GitHub 核心配置格式无效，或需要更新扩展。');
