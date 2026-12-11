@@ -46,6 +46,7 @@ function fixture(overrides = {}) {
     requireSitePermissions: async () => {},
     assertCoreReady: async expected => { assert.ok(!expected || expected.wasmHash === core.wasmHash); return core; },
     findCovers: async () => Array.from({ length: 5 }, () => ({})),
+    resolveSearchDriver: async () => undefined,
     readImage: async () => ({}),
     openChat: async () => chat,
     getCorePrompt: async (_place, token, expected) => { assert.deepEqual(expected, core); return token; },

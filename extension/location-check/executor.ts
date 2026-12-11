@@ -1,9 +1,10 @@
 import { assertCoreReady, getCorePrompt, parseCoreReply } from '../lib/core-client';
+import { resolveSearchDriver } from '../drivers/xhs-search';
 import { getLocationWorkflow } from './application';
 import * as sites from './sites';
 import { conversationUrl, type Chat, type Job, type Settings } from './state';
 
-export const taskServices = { ...sites, assertCoreReady, getCorePrompt, parseCoreReply, getLocationWorkflow };
+export const taskServices = { ...sites, assertCoreReady, getCorePrompt, parseCoreReply, getLocationWorkflow, resolveSearchDriver };
 export type TaskServices = typeof taskServices;
 type Checkpoint = (patch: Partial<Job>) => Promise<void>;
 type Workflow = Awaited<ReturnType<typeof getLocationWorkflow>>;
@@ -55,8 +56,9 @@ export async function executePlace(job: Job, settings: Settings, save: Checkpoin
     signal.throwIfAborted();
     switch (step) {
       case 'find-covers': {
-        await save({ phase: 'search' });
-        const covers = await services.findCovers(job.place, settings, signal);
+        const driver = await services.resolveSearchDriver();
+        await save({ phase: 'search', searchDriver: driver?.identity });
+        const covers = await services.findCovers(job.place, settings, signal, driver);
         if (covers.length !== 5) throw new Error('地点核验需要 5 张有效封面。');
         await save({ sources: covers });
         break;

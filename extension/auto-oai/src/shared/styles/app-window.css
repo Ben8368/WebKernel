@@ -1,11 +1,11 @@
 :root {
   --app-window-min-width: 760px;
   --app-window-min-height: 520px;
-  --app-window-radius: var(--window-radius-window);
-  --app-window-header-height: 50px;
-  --app-window-header-padding-x: var(--window-space-4);
-  --app-window-brand-gap: var(--window-space-3);
-  --app-window-brand-icon-size: 26px;
+  --app-window-radius: 16px;
+  --app-window-header-height: 44px;
+  --app-window-header-padding-x: 14px;
+  --app-window-brand-gap: var(--window-space-2);
+  --app-window-brand-icon-size: 24px;
   --app-window-brand-icon-radius: 7px;
   --app-window-title-font-size: 14px;
 }

@@ -36,12 +36,21 @@ const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), 
 manifest.version = packageJson.version;
 let buildSigningPublicKey = "";
 let coreRuntimePublicKey = "";
-const coreAppPublicKey = process.env.CORE_APP_PUBLIC_KEY_B64 ?? "";
-if (coreAppPublicKey) {
-  const key = createPublicKey({ key: Buffer.from(coreAppPublicKey, "base64"), format: "der", type: "spki" });
-  if (key.asymmetricKeyType !== "rsa" || key.export({ format: "der", type: "spki" }).toString("base64") !== coreAppPublicKey) {
-    throw new Error("CORE_APP_PUBLIC_KEY_B64 must contain a canonical RSA SPKI public key.");
+function readDistributionPublicKey(name) {
+  const value = process.env[name] ?? "";
+  if (value) {
+    const key = createPublicKey({ key: Buffer.from(value, "base64"), format: "der", type: "spki" });
+    if (key.asymmetricKeyType !== "rsa" || key.export({ format: "der", type: "spki" }).toString("base64") !== value) {
+      throw new Error(`${name} must contain a canonical RSA SPKI public key.`);
+    }
   }
+  return value;
+}
+const coreAppPublicKey = readDistributionPublicKey("CORE_APP_PUBLIC_KEY_B64");
+const coreDriverPublicKey = readDistributionPublicKey("CORE_DRIVER_PUBLIC_KEY_B64");
+if (coreDriverPublicKey && [coreAppPublicKey, process.env.CORE_RUNTIME_PUBLIC_KEY_B64, process.env.CHROME_EXTENSION_PUBLIC_KEY_B64]
+  .includes(coreDriverPublicKey)) {
+  throw new Error("The driver key must be separate from the other signing keys.");
 }
 if (isRelease) {
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
@@ -76,6 +85,9 @@ if (isRelease) {
   if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
   buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
   coreRuntimePublicKey = runtimeKey.export({ format: "der", type: "spki" }).toString("base64");
+  if (coreDriverPublicKey && [buildSigningPublicKey, coreRuntimePublicKey].includes(coreDriverPublicKey)) {
+    throw new Error("The driver key must be separate from the other signing keys.");
+  }
 
   const chromePublicKey = createPublicKey({
     key: Buffer.from(CHROME_EXTENSION_PUBLIC_KEY_B64, "base64"),
@@ -113,6 +125,7 @@ const commonBuildOptions = {
 };
 const signingDefines = {
   __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
+  __CORE_DRIVER_PUBLIC_KEY_B64__: JSON.stringify(coreDriverPublicKey),
   __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
   __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
 };

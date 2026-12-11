@@ -1,5 +1,6 @@
 import { sleep } from '../lib/workflow-data';
 import type { Artifact } from '../app-catalog/protocol';
+import { createTaskRuntime } from '../kernel/task-runtime';
 import { executePlace, recoverReply, taskServices, type TaskServices } from './executor';
 import { emptyJob, interruptedStatus, normalizeSettings, type Command, type Job, type Queue, type Run } from './state';
 import { type QueueStore } from './store';
@@ -7,24 +8,10 @@ import { type QueueStore } from './store';
 const paused = () => new Error('用户已暂停核验。');
 
 export function createLocationController(store: QueueStore, schedule: (active: boolean) => Promise<void>, services: TaskServices = taskServices) {
-  let lane = Promise.resolve<unknown>(undefined);
-  let worker: { abort: AbortController; done: Promise<void> } | undefined;
   let unsavedResult: Job | undefined;
-
-  function serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = lane.then(operation);
-    lane = result.catch(() => {});
-    return result;
-  }
-
-  function update<T>(operation: (queue: Queue) => T | Promise<T>): Promise<T> {
-    return serialize(async () => {
-      const queue = await store.load();
-      const value = await operation(queue);
-      await saveQueue(queue);
-      return value;
-    });
-  }
+  const runtime = createTaskRuntime({ load: () => store.load(), save: saveQueue }, processRun,
+    error => console.warn('地点核验任务暂时无法推进', error));
+  const { serialize, update, kick } = runtime;
 
   function saveQueue(queue: Queue) {
     const retained = new Set(queue.jobs.filter(job => job.status === 'running' || job.status === 'uncertain')
@@ -132,16 +119,6 @@ export function createLocationController(store: QueueStore, schedule: (active: b
     });
   }
 
-  function kick() {
-    if (worker) return worker.done;
-    const abort = new AbortController();
-    const done = processRun(abort.signal).catch(error => {
-      if (!abort.signal.aborted) console.warn('地点核验任务暂时无法推进', error);
-    }).finally(() => { worker = undefined; });
-    worker = { abort, done };
-    return done;
-  }
-
   async function command(message: Command): Promise<Queue> {
     return serialize(async () => {
       const queue = await store.load();
@@ -165,7 +142,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
       if (message.type === 'pause') {
         queue.active = null;
         queue.nextAt = 0;
-        worker?.abort.abort(paused());
+        runtime.pause(paused());
         await saveQueue(queue);
         await schedule(false);
         return queue;
@@ -204,11 +181,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
       }
       if (queue.active) await schedule(true);
       await saveQueue(queue);
-      if (queue.active) {
-        // A previous loop may still be unwinding a pause or a scheduled delay.
-        if (worker) void worker.done.then(kick);
-        else void kick();
-      }
+      if (queue.active) runtime.resume();
       return queue;
     });
   }

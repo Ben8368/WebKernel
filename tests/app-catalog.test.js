@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { assertCatalogAdvance } from '../extension/app-catalog/manager.ts';
-import { fetchArtifact, verifyCatalog } from '../extension/app-catalog/protocol.ts';
+import { fetchArtifact, verifyArtifact, verifyCatalog } from '../extension/app-catalog/protocol.ts';
+import { createSandboxCapabilities } from '../extension/kernel/capabilities.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const key = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
@@ -57,4 +58,77 @@ test('package checks source origin, manifest identity, permissions, and artifact
   await assert.rejects(fetchArtifact({ ...entry, manifestSha256: sha256(encoded) }, '0.1.0'), /清单字段/);
   origin = 'https://example.invalid/fixture';
   await assert.rejects(fetchArtifact(entry, '0.1.0'), /来源无效/);
+});
+
+test('signed runtime selects the verified executable and accepts legacy packages', async t => {
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
+  const definition = {
+    schemaVersion: 1,
+    view: { title: '核验', placesLabel: '地点', consent: '同意', startLabel: '开始', resultsLabel: '结果' },
+    workflow: {
+      start: ['find-covers', 'read-images', 'open-chat', 'build-prompt', 'prepare-chat', 'submit', 'collect-reply'],
+      recover: 'collect-reply', stableReplyReads: 3,
+    },
+  };
+  const source = JSON.stringify(definition);
+  const manifest = {
+    type: 'app-package', schemaVersion: 1, id: 'location-check', version: '1.0.0', minimumHostVersion: '0.1.0',
+    hostApiVersion: 2, capabilities: ['location.check'],
+    entry: { file: 'location-check.json', size: Buffer.byteLength(source), sha256: sha256(source) },
+  };
+  const artifact = (overrides, content = source) => {
+    const doc = { ...manifest, ...overrides };
+    const manifestText = envelope(doc);
+    return {
+      entry: { id: doc.id, version: doc.version, title: '核验', description: '', manifestSha256: sha256(manifestText) },
+      manifestText, source: content,
+    };
+  };
+  for (const runtime of [undefined, 'workflow']) {
+    assert.deepEqual(await verifyArtifact(artifact({ runtime }), '0.1.0'), {
+      executable: { runtime: 'workflow', windowId: 'location-check', definition }, capabilities: ['location.check'],
+    });
+  }
+  for (const overrides of [
+    { runtime: 'javascript' }, { runtime: null }, { runtime: 'constructor' },
+    { runtime: 'workflow', hostApiVersion: 1 }, { runtime: 'workflow', id: 'another-app' },
+    { runtime: 'workflow', capabilities: ['sample.read'] }, { runtime: 'workflow', entry: { ...manifest.entry, file: 'app.js' } },
+    { runtime: 'javascript', hostApiVersion: 1, capabilities: [], entry: { ...manifest.entry, file: 'app.js' } },
+  ]) {
+    await assert.rejects(verifyArtifact(artifact(overrides), '0.1.0'), /清单字段/);
+  }
+  const malformed = JSON.stringify({ ...definition, workflow: { ...definition.workflow, recover: 'submit' } });
+  await assert.rejects(verifyArtifact(artifact({
+    runtime: 'workflow', entry: { ...manifest.entry, size: Buffer.byteLength(malformed), sha256: sha256(malformed) },
+  }, malformed), '0.1.0'), /流程无效/);
+});
+
+test('sandbox kernel requires both declared capability and current grant', () => {
+  const capabilities = ['sample.read'];
+  const denied = { error: 'permission-denied' };
+  const session = createSandboxCapabilities(capabilities);
+  assert.equal(session.invoke('sample.read', undefined, capabilities).value.length, 2);
+  assert.deepEqual(session.invoke('sample.read', undefined, []), denied);
+  assert.deepEqual(createSandboxCapabilities([]).invoke('sample.read', undefined, capabilities), denied);
+  assert.deepEqual(session.invoke('sample.read', [], capabilities), denied);
+  for (const method of ['location.check', 'browser.tabs.open', 'constructor', ['sample.read']]) {
+    assert.deepEqual(createSandboxCapabilities([method]).invoke(method, undefined, [method]), denied);
+  }
+});
+
+test('resource handles are bound to one sandbox run and its current grants', () => {
+  const capabilities = ['sample.records'];
+  const denied = { error: 'permission-denied' };
+  const first = createSandboxCapabilities(capabilities);
+  const second = createSandboxCapabilities(capabilities);
+  const { value: handle } = first.invoke('sample.open', undefined, capabilities);
+  assert.equal(first.invoke('sample.get', handle, capabilities).value.length, 2);
+  assert.deepEqual(second.invoke('sample.get', handle, capabilities), denied);
+  assert.deepEqual(first.invoke('sample.get', handle, []), denied);
+  assert.equal(first.invoke('sample.close', handle, capabilities).value, true);
+  assert.deepEqual(first.invoke('sample.get', handle, capabilities), denied);
+  const { value: other } = first.invoke('sample.open', undefined, capabilities);
+  first.close();
+  assert.deepEqual(first.invoke('sample.get', other, capabilities), denied);
 });

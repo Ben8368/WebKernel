@@ -1,7 +1,9 @@
 import { readSearch } from '../adapters/xhs';
 import { doubaoPage } from '../adapters/doubao';
+import { browserPermissions, browserTabs, executeTopFrame } from '../hal/browser';
+import { requireCurrentSearchDriver, type SearchDriver } from '../drivers/xhs-search';
 import { AI_URL, searchUrl, sleep } from '../lib/workflow-data';
-import { conversationUrl, siteOrigins, visionOrigin, type Chat, type Cover, type Job, type Settings } from './state';
+import { conversationUrl, selectors, siteOrigins, visionOrigin, type Chat, type Cover, type Job, type Settings } from './state';
 
 type Poll<T> = { value?: T; reason?: string };
 type ImageFile = { name: string; type: string; base64: string };
@@ -20,22 +22,14 @@ export async function waitFor<T>(poll: () => Promise<Poll<T>>, until: number, de
 }
 
 export async function requireSitePermissions(recovery = false) {
-  if (!await chrome.permissions.contains({ origins: recovery ? [visionOrigin] : siteOrigins })) {
+  if (!await browserPermissions.hasOrigins(recovery ? [visionOrigin] : siteOrigins)) {
     throw new Error('请从地点核验窗口授权所需的网站访问。');
   }
 }
 
-async function pageResult<Args extends unknown[], T>(
-  target: chrome.scripting.InjectionTarget, world: `${chrome.scripting.ExecutionWorld}`, func: (...args: Args) => T, args: Args,
-) {
-  const [execution] = await chrome.scripting.executeScript({ target, world, func, args });
-  if (execution?.result === undefined || execution.frameId !== 0) throw new Error('网页未返回数据，请检查任务标签页。');
-  return execution;
-}
-
 async function loadedTab(tabId: number, origin: string, signal: AbortSignal) {
   return waitFor(async () => {
-    const tab = await chrome.tabs.get(tabId);
+    const tab = await browserTabs.get(tabId);
     if (tab.status !== 'complete' || tab.pendingUrl && tab.pendingUrl !== tab.url || tab.url === 'about:blank') return {};
     if (!tab.url || new URL(tab.url).origin !== origin) throw new Error('任务标签页已跳转，请检查登录或授权状态。');
     return { value: tab };
@@ -43,7 +37,7 @@ async function loadedTab(tabId: number, origin: string, signal: AbortSignal) {
 }
 
 async function bindChat(tabId: number) {
-  const { documentId, result: url } = await pageResult({ tabId }, 'ISOLATED', () => location.href, []);
+  const { documentId, result: url } = await executeTopFrame({ tabId }, 'ISOLATED', () => location.href, []);
   const page = new URL(url);
   if (!documentId || page.origin !== new URL(AI_URL).origin || !/^\/chat(?:\/[\w-]+)?\/?$/.test(page.pathname)) {
     throw new Error('无法确认豆包任务会话。');
@@ -53,20 +47,31 @@ async function bindChat(tabId: number) {
 
 async function useChat(chat: Chat, settings: Settings, action: string, payload = {}) {
   const expectedPath = action === 'reply' ? undefined : new URL(chat.url).pathname;
-  const { result } = await pageResult({ tabId: chat.tabId, documentIds: [chat.documentId] }, 'MAIN', doubaoPage,
+  const { result } = await executeTopFrame({ tabId: chat.tabId, documentIds: [chat.documentId] }, 'MAIN', doubaoPage,
     [action, settings, { ...payload, expectedPath }]);
   if ('error' in result && result.error) throw new Error(result.error);
   return result;
 }
 
-export async function findCovers(place: string, settings: Settings, signal: AbortSignal) {
-  const { id } = await chrome.tabs.create({ url: searchUrl(place), active: false });
+export async function findCovers(place: string, settings: Settings, signal: AbortSignal, driver?: SearchDriver) {
+  if (driver) await requireCurrentSearchDriver(driver);
+  signal.throwIfAborted();
+  const card = settings.card === selectors.card ? driver?.card ?? settings.card : settings.card;
+  const cover = settings.cover === selectors.cover ? driver?.cover ?? settings.cover : settings.cover;
+  const address = searchUrl(place);
+  const { id } = await browserTabs.open({ url: address, active: false });
   try {
-    await loadedTab(id, new URL(searchUrl(place)).origin, signal);
+    const origin = new URL(address).origin;
+    await loadedTab(id, origin, signal);
+    const { documentId, result: href } = await executeTopFrame({ tabId: id }, 'ISOLATED', () => location.href, []);
+    const target = new URL(href);
+    if (!documentId || target.origin !== origin || !/^\/search_result\/?$/.test(target.pathname)
+      || target.searchParams.get('keyword') !== place) throw new Error('无法确认小红书搜索任务页面。');
     let previous = '';
     let repeats = 0;
     return await waitFor(async () => {
-      const { result } = await pageResult({ tabId: id }, 'ISOLATED', readSearch, [place, settings.card, settings.cover]);
+      if (driver) await requireCurrentSearchDriver(driver);
+      const { result } = await executeTopFrame({ tabId: id, documentIds: [documentId] }, 'ISOLATED', readSearch, [place, card, cover]);
       if (result.error) throw new Error(result.error);
       if (result.images.length !== 5) {
         repeats = 0;
@@ -80,10 +85,10 @@ export async function findCovers(place: string, settings: Settings, signal: Abor
   } finally {
     // Close only the extension's search page if the user has not navigated elsewhere.
     try {
-      const tab = await chrome.tabs.get(id);
+      const tab = await browserTabs.get(id);
       const url = new URL(tab.pendingUrl ?? tab.url);
       if (!tab.active && url.origin === 'https://www.xiaohongshu.com' && /^\/search_result\/?$/.test(url.pathname)
-        && url.searchParams.get('keyword') === place) await chrome.tabs.remove(id);
+        && url.searchParams.get('keyword') === place) await browserTabs.close(id);
     } catch { }
   }
 }
@@ -137,7 +142,7 @@ export async function readImage(cover: Cover, index: number, signal: AbortSignal
 }
 
 export async function openChat(settings: Settings, signal: AbortSignal): Promise<Chat> {
-  const { id } = await chrome.tabs.create({ url: AI_URL, active: false });
+  const { id } = await browserTabs.open({ url: AI_URL, active: false });
   await loadedTab(id, new URL(AI_URL).origin, signal);
   const chat = await bindChat(id);
   if (conversationUrl(chat.url)) throw new Error('豆包打开了已有会话，请检查后重试。');
@@ -186,7 +191,7 @@ export async function reconnectChat(job: Job, signal: AbortSignal): Promise<Chat
   }
   if (!address) throw new Error('原会话标签已关闭或已导航，且没有可核对的会话地址。');
   signal.throwIfAborted();
-  const { id } = await chrome.tabs.create({ url: address, active: false });
+  const { id } = await browserTabs.open({ url: address, active: false });
   await loadedTab(id, new URL(AI_URL).origin, signal);
   const chat = await bindChat(id);
   if (conversationUrl(chat.url) !== address) throw new Error('豆包未打开原核验会话。');

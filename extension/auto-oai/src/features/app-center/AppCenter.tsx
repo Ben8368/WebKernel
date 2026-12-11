@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { LineIcon } from 'auto-oai-src/shared/LineIcon';
-import { useWindowStore } from 'auto-oai-src/shell/windows/windowStore';
 import {
-  appStorageKey, installApp, installedApps, prepareApp, refreshCatalog, setAppState,
+  appStorageKey, authorizeLaunch, installApp, installedApps, prepareApp, refreshCatalog, setAppState,
   type InstalledSnapshot, type InstallCandidate,
 } from '../../../../app-catalog/manager';
-import { capabilityLabels, type Catalog, type Entry } from '../../../../app-catalog/protocol';
+import type { Catalog, Entry } from '../../../../app-catalog/protocol';
+import { capabilityLabels } from '../../../../kernel/capabilities';
 import { runSandboxApp, type SampleResult } from '../../../../app-catalog/sandbox';
 import { locationAppId } from '../../../../location-check/definition';
 
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 export default function AppCenter() {
-  const openWindow = useWindowStore(state => state.openWindow);
   const [catalog, setCatalog] = useState<Catalog>();
   const [installed, setInstalled] = useState<InstalledSnapshot>();
   const [catalogError, setCatalogError] = useState('');
@@ -61,23 +60,23 @@ export default function AppCenter() {
   }, []);
 
   async function launch(entry: Entry) {
-    if (entry.id === locationAppId) {
-      openWindow(locationAppId);
-      return;
-    }
     if (controller.current) return;
     const active = new AbortController();
     controller.current = active;
     setRunning(entry.id);
     setOutput(undefined);
     setFeedback('');
-    try { setOutput(await runSandboxApp(entry.id, active.signal)); }
+    try {
+      const authorized = await authorizeLaunch(entry.id);
+      active.signal.throwIfAborted();
+      setOutput(await runSandboxApp(authorized, active.signal));
+    }
     catch (error) { setFeedback(message(error)); }
     finally { controller.current = null; setRunning(''); }
   }
 
-  const records = installed?.apps ?? [];
-  const online = catalog?.apps ?? [];
+  const records = installed?.apps.filter(app => app.entry.id !== locationAppId) ?? [];
+  const online = catalog?.apps.filter(entry => entry.id !== locationAppId) ?? [];
   const entries = new Map((onlyInstalled ? [] : online).map(entry => [entry.id, entry]));
   for (const app of records) if (!entries.has(app.entry.id)) entries.set(app.entry.id, app.entry);
 
@@ -135,7 +134,7 @@ export default function AppCenter() {
                 onClick={() => void perform(async () => setCandidate(await prepareApp(available)))}>{local ? `更新至 ${available.version}` : '安装'}</button>}
               {local && <>
                 <button className="app-tool-button" type="button" disabled={busy || !!running || !local.enabled || revoked || !!catalogError}
-                  onClick={() => void launch(local.entry)}>{entry.id === locationAppId ? '打开' : '运行'}</button>
+                  onClick={() => void launch(local.entry)}>运行</button>
                 <button className="app-tool-button" type="button" disabled={busy || !!candidate || revoked && !local.enabled}
                   onClick={() => void perform(async () => {
                     await setAppState(entry.id, local.enabled ? 'disable' : 'enable');
@@ -154,7 +153,7 @@ export default function AppCenter() {
           </li>;
         })}
       </ul>
-      {running && <div className="signed-app-result" role="status">沙箱应用正在运行…</div>}
+      {running && <div className="signed-app-result" role="status">应用正在启动或运行…</div>}
       {output && <section className="signed-app-result" aria-label="沙箱应用结果">
         <strong>{output.title}</strong>
         <ul>{output.rows.map((row, index) => <li key={index}>{row}</li>)}</ul>

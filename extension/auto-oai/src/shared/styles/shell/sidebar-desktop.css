@@ -152,20 +152,17 @@ html, body, #root {
   right: 20px;
   bottom: 20px;
   z-index: 1;
-  overflow-y: auto;
+  overflow: auto;
   padding: 18px 8px;
-  scrollbar-width: none;
 }
-
-.mt-main::-webkit-scrollbar { display: none; }
 
 .icon-grid {
   display: grid;
   height: 100%;
-  grid-template-rows: repeat(3, max-content);
+  grid-template-rows: repeat(auto-fill, calc(52px + var(--window-space-2) + 40px + 2 * var(--window-space-1)));
   grid-auto-columns: 92px;
   grid-auto-flow: column;
-  gap: 34px;
+  gap: 14px 34px;
   align-content: start;
   justify-content: start;
 }
@@ -227,9 +224,6 @@ html, body, #root {
   line-height: 20px;
   word-break: break-word;
 }
-
-@media (max-height: 390px) { .icon-grid { grid-template-rows: repeat(2, max-content); } }
-@media (max-height: 240px) { .icon-grid { grid-template-rows: max-content; } }
 
 .sb-btn:disabled { cursor: default; }
 .sb-btn:disabled:hover { background: transparent; }

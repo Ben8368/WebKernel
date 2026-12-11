@@ -3,7 +3,7 @@ import { lazy } from 'react'
 export const appRegistry = [
   {
     id: 'workspace-settings',
-    title: '设置工作区',
+    title: '文件管理',
     icon: '/static/app/icons/default/files.png',
     component: lazy(() => import('auto-oai-src/features/workspace-settings/WorkspaceSettingsApp')),
   },
@@ -18,12 +18,6 @@ export const appRegistry = [
     title: '下载',
     icon: '/static/app/icons/default/download.png',
     component: lazy(() => import('auto-oai-src/features/downloader/DownloaderApp')),
-  },
-  {
-    id: 'location-check',
-    title: '地点核验',
-    icon: '/static/app/icons/default/location-check.svg',
-    component: lazy(() => import('auto-oai-src/features/location-check/LocationCheckApp')),
   },
 ] as const
 

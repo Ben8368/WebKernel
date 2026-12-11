@@ -1,4 +1,5 @@
-import { fetchArtifact, fetchCatalog, verifyArtifact, type Artifact, type Capability, type Catalog, type Entry } from './protocol';
+import { requireAppGrants, type Capability } from '../kernel/capabilities';
+import { fetchArtifact, fetchCatalog, verifyArtifact, type Artifact, type Catalog, type Entry } from './protocol';
 
 export type InstalledApp = Artifact & { enabled: boolean; grants: Capability[] };
 export type InstalledSnapshot = { apps: InstalledApp[]; sequence: number; digest: string; revoked: string[] };
@@ -46,8 +47,8 @@ export type InstallCandidate = Awaited<ReturnType<typeof prepareApp>>;
 
 export async function installApp(candidate: InstallCandidate, granted: Capability[]) {
   const { artifact } = candidate;
-  const caps = await verifyArtifact(artifact, hostVersion());
-  if (caps.some(cap => !granted.includes(cap))) throw new Error('应用所需权限未获授权。');
+  const { capabilities } = await verifyArtifact(artifact, hostVersion());
+  requireAppGrants(capabilities, granted);
   const catalog = await refreshCatalog();
   return appLock(async () => {
     const state = await installedApps();
@@ -62,7 +63,7 @@ export async function installApp(candidate: InstallCandidate, granted: Capabilit
       throw new Error('同一应用版本的签名清单已改变。');
     }
     const entry = catalog.apps.find(item => item.id === id);
-    const next = { ...artifact, entry, enabled: previous?.enabled ?? true, grants: caps };
+    const next = { ...artifact, entry, enabled: previous?.enabled ?? true, grants: capabilities };
     state.apps = [...state.apps.filter(app => app.entry.id !== id), next];
     await save(state);
   });
@@ -93,7 +94,7 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
   if (!installed?.enabled || !artifact || artifact.entry.id !== id || state.revoked.includes(artifact.entry.manifestSha256)) {
     throw new Error('应用已停用、卸载或撤销。');
   }
-  const capabilities = await verifyArtifact(artifact, hostVersion());
-  if (capabilities.some(capability => !installed.grants.includes(capability))) throw new Error('应用所需权限未获授权。');
-  return { app: { ...artifact, enabled: true, grants: installed.grants }, capabilities, expires: catalog.expires };
+  const verified = await verifyArtifact(artifact, hostVersion());
+  requireAppGrants(verified.capabilities, installed.grants);
+  return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires };
 }

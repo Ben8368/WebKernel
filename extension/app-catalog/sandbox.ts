@@ -1,20 +1,23 @@
-import { appStorageKey, authorizeLaunch, installedApps, type InstalledSnapshot } from './manager';
-import { locationAppId } from '../location-check/definition';
+import { appStorageKey, installedApps, type authorizeLaunch, type InstalledSnapshot } from './manager';
+import { createSandboxCapabilities } from '../kernel/capabilities';
 
 export type SampleResult = { title: string; rows: string[] };
 
-const sample = [ { name: '测试记录 A', count: 3 }, { name: '测试记录 B', count: 2 } ];
 const stopError = () => new Error('应用运行已停止。');
 
-export async function runSandboxApp(id: string, signal: AbortSignal): Promise<SampleResult> {
-  if (id === locationAppId) throw new Error('请在地点核验工作台打开此应用。');
-  const { app, capabilities, expires } = await authorizeLaunch(id);
+export async function runSandboxApp(
+  { app, capabilities, executable, expires }: Awaited<ReturnType<typeof authorizeLaunch>>, signal: AbortSignal,
+): Promise<SampleResult> {
+  if (executable.runtime !== 'javascript') throw new Error('此应用需要工作流运行时。');
+  const id = app.entry.id;
   signal.throwIfAborted();
+  const session = createSandboxCapabilities(capabilities);
 
   function current(state: InstalledSnapshot | undefined) {
     const installed = state?.apps.find(item => item.entry.id === id);
     return installed?.enabled && installed.entry.manifestSha256 === app.entry.manifestSha256
-      && !state.revoked.includes(app.entry.manifestSha256) ? installed : undefined;
+      && !state.revoked.includes(app.entry.manifestSha256)
+      && capabilities.every(capability => installed.grants.includes(capability)) ? installed : undefined;
   }
 
   return new Promise((resolve, reject) => {
@@ -32,6 +35,7 @@ export async function runSandboxApp(id: string, signal: AbortSignal): Promise<Sa
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       chrome.storage.onChanged.removeListener(changed);
+      session.close();
       channel.port1.postMessage({ type: 'stop' });
       channel.port1.close();
       iframe.remove();
@@ -57,10 +61,8 @@ export async function runSandboxApp(id: string, signal: AbortSignal): Promise<Sa
             throw new Error('应用请求次数或编号无效。');
           }
           requests.add(requestId);
-          const allowed = method === 'sample.read' && data.args === undefined
-            && capabilities.includes('sample.read') && state.grants.includes('sample.read');
-          channel.port1.postMessage(allowed ? { type: 'response', requestId, value: sample }
-            : { type: 'response', requestId, error: 'permission-denied' });
+          const result = session.invoke(method, data.args, state.grants);
+          channel.port1.postMessage({ type: 'response', requestId, ...result });
           break;
         }
         case 'result':
@@ -84,7 +86,7 @@ export async function runSandboxApp(id: string, signal: AbortSignal): Promise<Sa
     channel.port1.onmessage = ({ data }) => { void handle(data).catch(finish); };
     channel.port1.onmessageerror = () => finish(new Error('无法读取沙箱消息。'));
     iframe.addEventListener('load', () => {
-      if (!done) iframe.contentWindow.postMessage({ type: 'run-app', source: app.source }, '*', [channel.port2]);
+      if (!done) iframe.contentWindow.postMessage({ type: 'run-app', source: executable.source }, '*', [channel.port2]);
     }, { once: true });
     iframe.src = chrome.runtime.getURL('app-sandbox.html');
     document.body.append(iframe);

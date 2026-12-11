@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const repo = 'https://github.com/Ben8368/oai-ads-workflow-core/releases/download/';
 const branch = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/';
 const catalogUrl = branch + 'registry/catalog.json';
+const driversUrl = branch + 'registry/drivers.json';
 const wasmPath = 'target/wasm32-unknown-unknown/release/oai_ads_workflow_core.wasm';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -67,9 +68,11 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const core = resolve(process.env.CORE_WORKSPACE || '../oai-ads-workflow-core');
   const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
+  const { buildDriverDistribution } = await import(pathToFileURL(join(core, 'scripts/build-driver-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-location-app-test-'));
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const key = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  const { privateKey: driverPrivateKey, publicKey: driverPublicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const generated = join(root, 'distribution');
   const assets = new Map();
   let context;
@@ -86,6 +89,23 @@ test('Chromium updates a signed location app and restarts the old job with its o
   await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
   const loopback = 'http://127.0.0.1:' + server.address().port + '/?url=';
   const releasedAt = new Date(Date.now() - 60_000).toISOString();
+  const driverOutput = join(root, 'drivers');
+  const { driver: firstDriver, tag: driverTag } = await buildDriverDistribution({ key: driverPrivateKey, sequence: 1, output: driverOutput });
+  const driverCatalog = await readFile(join(driverOutput, 'drivers.json'));
+  const driverAsset = await readFile(join(driverOutput, driverTag, 'driver.json'));
+  assets.set(driversUrl, driverCatalog);
+  assets.set(repo + driverTag + '/driver.json', driverAsset);
+  function signDriver(document) {
+    const body = Buffer.from(JSON.stringify(document));
+    return Buffer.from(JSON.stringify({
+      keyId: 'core-driver-v1', body: body.toString('base64'), signature: sign('RSA-SHA256', body, driverPrivateKey).toString('base64'),
+    }));
+  }
+  const updatedDriverDocument = { ...unpack(driverAsset), version: '1.1.0' };
+  updatedDriverDocument.selectors = { ...updatedDriverDocument.selectors, card: 'section.signed-note-item' };
+  const updatedDriverAsset = signDriver(updatedDriverDocument);
+  const secondDriver = { id: firstDriver.id, version: updatedDriverDocument.version, sha256: hash(updatedDriverAsset) };
+  assets.set(repo + 'driver-xhs-search-v1.1.0/driver.json', updatedDriverAsset);
   const [bundle] = (await buildAppDistribution({ key: privateKey, sequence: 1, output: generated }))
     .filter(item => item.entry.id === 'location-check');
   const initialCatalog = await readFile(join(generated, 'catalog.json'));
@@ -97,8 +117,6 @@ test('Chromium updates a signed location app and restarts the old job with its o
   assets.set(repo + bundle.tag + '/app-manifest.json', initialManifest);
   assets.set(repo + bundle.tag + '/location-check.json', initialSource);
   const v2Definition = JSON.parse(initialSource);
-  const v2Label = '使用新版流程核验';
-  v2Definition.view.startLabel = v2Label;
   v2Definition.workflow.stableReplyReads = v2Definition.workflow.stableReplyReads === 4 ? 3 : 4;
   const v2Source = Buffer.from(JSON.stringify(v2Definition));
   const [major, minor] = bundle.entry.version.split('.').map(Number);
@@ -145,6 +163,18 @@ test('Chromium updates a signed location app and restarts the old job with its o
   manifest.optional_host_permissions = [];
   await writeFile(manifestPath, JSON.stringify(manifest));
   const backgroundPath = join(root, 'extension', 'background-entry.ts');
+  const workspaceEntry = join(root, 'extension', 'auto-oai', 'src', 'shell', 'app', 'main.tsx');
+  await writeFile(workspaceEntry, await readFile(workspaceEntry, 'utf8') + `
+import { installApp, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
+Object.assign(window, {
+  async installLocationFixture() {
+    const catalog = await refreshCatalog();
+    const entry = catalog.apps.find(item => item.id === 'location-check');
+    const candidate = await prepareApp(entry);
+    await installApp(candidate, ['location.check']);
+  },
+});
+`);
   await writeFile(backgroundPath, `
 import { taskServices } from './location-check/executor';
 const fetchOriginal = globalThis.fetch;
@@ -181,6 +211,7 @@ taskServices.readChat = async (...args) => {
       ...process.env, GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
       BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ format: 'pem', type: 'pkcs8' })).toString('base64'),
       CORE_RUNTIME_PUBLIC_KEY_B64: key, CHROME_EXTENSION_PUBLIC_KEY_B64: key, CORE_APP_PUBLIC_KEY_B64: key,
+      CORE_DRIVER_PUBLIC_KEY_B64: driverPublicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
     },
   });
   const extension = join(root, 'dist', artifactName);
@@ -197,7 +228,11 @@ taskServices.readChat = async (...args) => {
       if (url.startsWith('chrome-extension:') || url.startsWith(loopback)) return route.continue();
       if (assets.has(url)) return route.fulfill({ body: assets.get(url), contentType: 'text/plain; charset=utf-8' });
       if (url.startsWith('https://img.xhscdn.com/')) return route.fulfill({ body: photo, contentType: 'image/webp' });
-      if (url.startsWith('https://www.xiaohongshu.com/search_result')) return route.fulfill({ body: searchPage, contentType: 'text/html; charset=utf-8' });
+      if (url.startsWith('https://www.xiaohongshu.com/search_result')) {
+        const place = new URL(url).searchParams.get('keyword');
+        const body = place === '合成地点乙' ? searchPage.replaceAll('class="note-item"', 'class="signed-note-item"') : searchPage;
+        return route.fulfill({ body, contentType: 'text/html; charset=utf-8' });
+      }
       if (url.startsWith('https://www.doubao.com/chat')) return route.fulfill({ body: chatPage, contentType: 'text/html; charset=utf-8' });
       return route.abort();
     });
@@ -210,9 +245,20 @@ taskServices.readChat = async (...args) => {
   }
 
   let page = await launch();
-  const button = name => page.getByRole('button', { name, exact: true });
-  const card = () => page.locator('.signed-app-card').filter({ hasText: '地点核验' });
-  const readQueue = () => page.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'location-check', command: { type: 'read' } })).queue);
+  async function send(command) {
+    const response = await page.evaluate(command => chrome.runtime.sendMessage({ type: 'location-check', command }), command);
+    assert.ok(response?.queue, response?.error);
+    return response.queue;
+  }
+  const readQueue = () => send({ type: 'read' });
+  async function assertLocationHidden() {
+    await page.locator('#desktop-app-center').click();
+    assert.equal(await page.locator('#desktop-location-check').count(), 0);
+    await page.locator('.signed-app-card').first().waitFor();
+    assert.equal(await page.locator('.signed-app-card').filter({ hasText: '地点核验' }).count(), 0);
+    await page.getByRole('button', { name: '已安装', exact: true }).click();
+    await page.getByText('暂无已安装应用。', { exact: true }).waitFor();
+  }
   async function waitJob(place, matches) {
     for (let attempt = 0; attempt < 80; attempt++) {
       const { jobs } = await readQueue();
@@ -223,11 +269,9 @@ taskServices.readChat = async (...args) => {
     }
     assert.fail(JSON.stringify(await readQueue()));
   }
-  async function start(place, label) {
-    await page.locator('#location-check-places').fill(place);
-    await button('添加地点').click();
-    await page.locator('.location-consent input').check();
-    await button(label).click();
+  async function start(place) {
+    await send({ type: 'add', places: [place] });
+    await send({ type: 'start', consent: true });
     return waitJob(place, job => job.phase === 'reply' && job.aiUrl.includes('/fixture-'));
   }
   async function sentFrom(job) {
@@ -241,16 +285,21 @@ taskServices.readChat = async (...args) => {
   const oldPlace = '合成地点甲';
   const newPlace = '合成地点乙';
   try {
-    await page.locator('#desktop-app-center').click();
-    await card().getByRole('button', { name: '安装', exact: true }).click();
-    await page.getByText('使用内置网站驱动和签名 Wasm 执行地点核验').waitFor();
-    await button('授权并安装').click();
-    await card().getByRole('button', { name: '打开', exact: true }).click();
-    const old = await start(oldPlace, JSON.parse(initialSource).view.startLabel);
+    await page.waitForFunction(() => typeof window.installLocationFixture === 'function');
+    await page.evaluate(() => window.installLocationFixture());
+    await assertLocationHidden();
+    await page.evaluate(() => {
+      window.taskEvents = 0;
+      const port = chrome.runtime.connect({ name: 'workspace:location-check' });
+      port.onMessage.addListener(message => { if (message.type === 'changed') window.taskEvents++; });
+    });
+    const old = await start(oldPlace);
+    await page.waitForFunction(() => window.taskEvents > 0);
     assert.deepEqual(old.application, { id: bundle.entry.id, version: bundle.entry.version, manifestSha256: bundle.entry.manifestSha256 });
     assert.deepEqual(old.core, { coreVersion, wasmHash });
+    assert.deepEqual(old.searchDriver, firstDriver);
     const oldTab = await sentFrom(old);
-    await button('暂停任务').click();
+    await send({ type: 'pause' });
     await waitJob(oldPlace, job => job.status === 'uncertain');
     await oldTab.evaluate(token => window.seedReply(token), old.token);
     await oldTab.close();
@@ -267,10 +316,10 @@ taskServices.readChat = async (...args) => {
     }, privateKey));
     assets.delete(repo + bundle.tag + '/app-manifest.json');
     assets.delete(repo + bundle.tag + '/location-check.json');
-    await page.locator('#desktop-app-center').click();
-    await button('更新至 ' + v2).click();
-    await button('授权并安装').click();
-    await page.getByText('已安装 ' + v2 + ' · 已启用', { exact: true }).waitFor();
+    assets.set(driversUrl, signDriver({ ...unpack(driverCatalog), sequence: 2, driver: secondDriver, revokedDigests: [firstDriver.sha256] }));
+    assets.delete(repo + driverTag + '/driver.json');
+    await page.waitForFunction(() => typeof window.installLocationFixture === 'function');
+    await page.evaluate(() => window.installLocationFixture());
     await context.close();
     page = await launch();
     assert.deepEqual(await page.evaluate(async () => ({
@@ -278,20 +327,21 @@ taskServices.readChat = async (...args) => {
       release: await (await fetch(chrome.runtime.getURL('build-meta.json'))).json(),
     })), originalBuild);
 
-    await page.locator('#desktop-location-check').click();
-    assert.equal(await button(v2Label).isEnabled(), false);
-    await button('只读恢复回复').click();
+    await assertLocationHidden();
+    await send({ type: 'recover', id: old.id });
     const recovered = await waitJob(oldPlace, job => job.status === 'done');
     assert.deepEqual(recovered.application, old.application);
     assert.deepEqual(recovered.core, old.core);
+    assert.deepEqual(recovered.searchDriver, firstDriver);
     assert.equal(recovered.token, old.token);
     assert.equal(recovered.aiUrl, old.aiUrl);
     assert.equal(recovered.results.length, 5);
     assert.equal(await readCount(recovered), JSON.parse(initialSource).workflow.stableReplyReads);
 
-    const fresh = await start(newPlace, v2Label);
+    const fresh = await start(newPlace);
     assert.deepEqual(fresh.application, { id: v2Entry.id, version: v2, manifestSha256: v2Entry.manifestSha256 });
     assert.deepEqual(fresh.core, old.core);
+    assert.deepEqual(fresh.searchDriver, secondDriver);
     const newTab = await sentFrom(fresh);
     await newTab.evaluate(token => window.seedReply(token), fresh.token);
     const done = await waitJob(newPlace, job => job.status === 'done');

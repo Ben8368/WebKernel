@@ -1,5 +1,6 @@
 import type { CoreIdentity } from '../lib/core-client';
 import type { Artifact, Entry } from '../app-catalog/protocol';
+import type { DriverIdentity } from '../drivers/xhs-search';
 
 export const searchOrigin = 'https://www.xiaohongshu.com/*';
 export const visionOrigin = 'https://www.doubao.com/*';
@@ -33,6 +34,7 @@ export type Job = {
   chat?: Chat;
   core?: CoreIdentity;
   application?: AppIdentity;
+  searchDriver?: DriverIdentity;
   replyUntil?: number;
 };
 export type Run = { id: string; recoveryId?: string };

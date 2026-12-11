@@ -95,7 +95,8 @@ test("release metadata is tied to the published release and is stable when rebui
   const background = Buffer.from(entries["AutoOAI/background.js"]).toString("utf8");
   assert.ok(background.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   assert.ok(background.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
-  assert.ok(Object.keys(entries).some(path => /\/LocationCheckApp-.+\.js$/.test(path)));
+  assert.ok(!Object.keys(entries).some(path => /\/LocationCheckApp-.+\.js$/.test(path)));
+  assert.equal(entries["AutoOAI/static/app/icons/default/location-check.svg"], undefined);
   assert.ok(!workspaceScripts.includes(copy.env.BUILD_SIGNING_PRIVATE_KEY_B64));
   for (const file of ["workspace.html", "workspace.js", "workspace.css", "app-sandbox.html", "app-sandbox.js", "static/wallpaper.webp", "static/app/icons/default/files.png", "static/app/icons/default/download.png"]) {
     assert.ok(entries[`AutoOAI/${file}`]);
