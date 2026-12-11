@@ -29,7 +29,14 @@
   opacity: 1;
   transition: opacity var(--rp-transition);
 }
-.rp-panel-content { display: grid; gap: 6px; margin-top: 6px; overflow: auto; border-radius: 12px; }
+.rp-panel-content {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  overflow: auto;
+  scrollbar-width: none;
+  border-radius: 12px;
+}
 
 .rp-panel-toggle {
   position: relative;
