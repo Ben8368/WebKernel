@@ -34,6 +34,8 @@ const meta = {
 
 const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), "utf8"));
 manifest.version = packageJson.version;
+let buildSigningPublicKey = "";
+let coreRuntimePublicKey = "";
 if (isRelease) {
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
   if (GITHUB_EVENT_NAME !== "release" || !GITHUB_EVENT_PATH) {
@@ -65,6 +67,8 @@ if (isRelease) {
   meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(signedFields)), privateKey).toString("base64");
   const runtimeKey = createPublicKey({ key: Buffer.from(CORE_RUNTIME_PUBLIC_KEY_B64, "base64"), format: "der", type: "spki" });
   if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
+  buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
+  coreRuntimePublicKey = runtimeKey.export({ format: "der", type: "spki" }).toString("base64");
 
   const chromePublicKey = createPublicKey({
     key: Buffer.from(CHROME_EXTENSION_PUBLIC_KEY_B64, "base64"),
@@ -90,14 +94,14 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
 await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
-await cp(resolve(sourceDir, "unas/public"), outputDir, {recursive: true});
+await cp(resolve(sourceDir, "auto-oai/public"), outputDir, {recursive: true});
 const commonBuildOptions = {
   outdir: outputDir,
   bundle: true,
   platform: "browser",
   target: "chrome120",
   alias: {
-    "unas-src": resolve(sourceDir, "unas/src"),
+    "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
   },
 };
 await build({
@@ -108,16 +112,20 @@ await build({
 await build({
   ...commonBuildOptions,
   entryPoints: {
-    workspace: resolve(sourceDir, "unas/src/shell/app/extensionPageBootstrap.ts"),
+    workspace: resolve(sourceDir, "auto-oai/src/shell/app/extensionPageBootstrap.ts"),
   },
   splitting: true,
   format: "esm",
   jsx: "automatic",
-  define: {"process.env.NODE_ENV": JSON.stringify("production")},
+  define: {
+    "process.env.NODE_ENV": JSON.stringify("production"),
+    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
+    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+  },
 });
 await build({
   ...commonBuildOptions,
-  entryPoints: { workspace: resolve(sourceDir, "unas/src/shared/styles/globals.css") },
+  entryPoints: { workspace: resolve(sourceDir, "auto-oai/src/shared/styles/globals.css") },
 });
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

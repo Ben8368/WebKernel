@@ -7,7 +7,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `extension/background.ts` | Service Worker：打开或聚焦独立工作台 |
-| `extension/unas/` | uNAS 桌面外壳、系统与任务面板、设置工作区和 Chrome 下载 APP |
+| `extension/auto-oai/` | AutoOAI 桌面、应用窗口、核心状态、系统与任务面板 |
 | `extension/panel.ts` | 待接入工作台的原地点核验流程：状态机、持久化和 CSV 导出 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
 | `extension/lib/core-config.ts` | 匿名读取 Core `main` 分支的 `runtime-config.json` 并校验 |

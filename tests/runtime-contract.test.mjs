@@ -117,4 +117,10 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   assert.equal(await parseCoreReply(reply, token), null);
   networkDown = true;
   await assert.rejects(assertCoreReady(), /无法从 GitHub 读取/);
+  networkDown = false;
+  const metadata = JSON.parse(files.get(metaUrl));
+  activeConfig.revokedBuildIds = [...activeConfig.revokedBuildIds, metadata.buildId];
+  await assert.rejects(assertCoreReady(), /授权已撤销/);
+  t.mock.method(Date, "now", () => Date.parse(metadata.expiresAt));
+  await assert.rejects(assertCoreReady(), /到期/);
 });

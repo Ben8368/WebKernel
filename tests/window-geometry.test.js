@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fitWindow, resizeFromCorner } from '../extension/unas/src/shell/windows/windowGeometry.ts'
+import { fitWindow, resizeFromCorner } from '../extension/auto-oai/src/shell/windows/windowGeometry.ts'
 
 const window = { x: 100, y: 90, width: 900, height: 600 }
 const viewport = { width: 1300, height: 800 }

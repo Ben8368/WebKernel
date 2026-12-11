@@ -1,6 +1,6 @@
 # AutoOAI
 
-AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben8368/uNAS) 的桌面与窗口管理。壁纸、Dock、右侧状态面板，以及「设置工作区」和「下载」的窗口外观沿用飞牛 fnOS 参考页面。
+AutoOAI 是 Chrome MV3 独立工作台，提供桌面、Dock、应用窗口和运行状态面板。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
@@ -8,7 +8,7 @@ AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben836
 
 工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 AutoOAI 发起的 Chrome 下载。
 
-「设置工作区」「下载」和「应用中心」当前为静态界面。已有目录授权记录保存在扩展的 IndexedDB 中。地点核验和签名 Core 客户端源码保留供后续接入。
+「设置工作区」「下载」和「应用中心」当前为静态界面。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。地点核验流程待接入工作台。
 
 ## 安装
 
@@ -21,7 +21,7 @@ AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben836
 
 - 从桌面图标打开「设置工作区」「下载」和「应用中心」，使用 Dock 切换已打开的窗口。
 - 点击桌面右上角的状态条可展开系统指标和任务中心。
-- 用右侧面板顶部的按钮展开或收起系统和任务。
+- 状态条展开时，「核心」以绿色表示就绪，以红色表示不可用。将鼠标停在图标上可查看检查结果。
 
 ## 发布配置
 
@@ -35,7 +35,7 @@ MV3 仓库需要以下 Actions 配置：
 
 1. 修改 `package.json` 的 `version`（构建时会写入 `manifest.json`）并提交。
 2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `AutoOAI-v<版本>.zip`。
-3. 对接地点核验后，把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`。已登记的时间不要修改。
+3. 把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`，供核心状态和核验流程验证。已登记的时间保持原值。
 4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
 
 Core 的发布与运行配置维护见 Core 仓库 README。

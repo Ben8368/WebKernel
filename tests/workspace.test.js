@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/unas/src/platform/browser/browserDownloads.ts'
+import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/auto-oai/src/platform/browser/browserDownloads.ts'
 
 test('the toolbar reuses the workspace tab with private tab metadata', async t => {
   const workspaceUrl = 'chrome-extension://autooai/workspace.html'
