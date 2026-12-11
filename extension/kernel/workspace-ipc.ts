@@ -1,3 +1,5 @@
+import { PlatformError } from './errors';
+
 function isWorkspace(sender?: chrome.runtime.MessageSender) {
   return sender?.id === chrome.runtime.id
     && sender.url?.split('#')[0] === chrome.runtime.getURL('workspace.html');
@@ -9,7 +11,10 @@ export function registerWorkspaceCommands<Command extends { type: string }, Resp
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type !== channel || !isWorkspace(sender) || !commands.has(message.command?.type)) return false;
     execute(message.command as Command).then(respond,
-      error => respond({ error: error instanceof Error ? error.message : String(error) }));
+      error => respond({
+        error: error instanceof Error ? error.message : String(error),
+        errorCode: error instanceof PlatformError ? error.code : undefined,
+      }));
     return true;
   });
 }

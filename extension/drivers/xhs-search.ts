@@ -1,9 +1,8 @@
 import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-distribution';
+import { releaseSource } from '../lib/release-source';
 
 declare const __CORE_DRIVER_PUBLIC_KEY_B64__: string;
-const repository = 'Ben8368/WebOS';
-const catalogUrl = `https://raw.githubusercontent.com/${repository}/main/registry/drivers.json`;
-const releaseUrl = `https://github.com/${repository}/releases/download`;
+const catalogUrl = releaseSource.index('registry/drivers.json');
 const keyId = 'core-driver-v1';
 const id = 'xhs-search';
 const storageKey = 'autoOaiDriverCatalogV1';
@@ -65,7 +64,7 @@ export async function resolveSearchDriver(): Promise<SearchDriver | undefined> {
     if (previous?.sequence !== fence.sequence) await chrome.storage.local.set({ [storageKey]: fence });
   });
   if (!driver || !fence.enabled) throw new Error('没有可用的签名小红书驱动。');
-  const text = await downloadSignedFile(`${releaseUrl}/driver-${id}-v${driver.version}/driver.json`, 8192, false,
+  const text = await downloadSignedFile(releaseSource.asset(`driver-${id}-v${driver.version}`, 'driver.json'), 8192, false,
     '签名驱动下载失败或来源无效。');
   return verifySearchDriver(text, key, driver, fence.expires);
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { loadCoreConfig } from '../extension/lib/core-config.ts';
-import { isRuntimeAssetSource } from '../extension/lib/core-client.ts';
+import { isRuntimeAssetSource, verifyRuntimeSignature } from '../extension/lib/core-client.ts';
 
 test('runtime assets must finish downloading from an HTTPS GitHub origin', () => {
   assert.equal(isRuntimeAssetSource('https://github.com/'), true);
@@ -10,6 +11,27 @@ test('runtime assets must finish downloading from an HTTPS GitHub origin', () =>
     'https://example.test/', 'https://github.com:123/', 'blob:https://github.com/example']) {
     assert.equal(isRuntimeAssetSource(source), false);
   }
+});
+
+test('a Core rotation build accepts both designated keys until the old key is retired', async t => {
+  const old = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const next = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const spki = pair => pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  const manifest = new TextEncoder().encode('Core runtime manifest fixture').buffer;
+  const signature = pair => sign('RSA-SHA256', Buffer.from(manifest), pair.privateKey).toString('base64');
+  globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__ = spki(old);
+  t.after(() => {
+    delete globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__;
+    delete globalThis.__CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64__;
+  });
+  assert.equal(await verifyRuntimeSignature(manifest, signature(old)), true);
+  assert.equal(await verifyRuntimeSignature(manifest, signature(next)), false);
+  globalThis.__CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64__ = spki(next);
+  assert.equal(await verifyRuntimeSignature(manifest, signature(old)), true);
+  assert.equal(await verifyRuntimeSignature(manifest, signature(next)), true);
+  globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__ = spki(next);
+  delete globalThis.__CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64__;
+  assert.equal(await verifyRuntimeSignature(manifest, signature(old)), false);
 });
 
 test('public GitHub runtime config gates extension compatibility and kill switch', async t => {

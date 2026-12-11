@@ -1,6 +1,7 @@
 import type { CoreIdentity } from '../lib/core-client';
 import type { Artifact, Entry } from '../app-catalog/protocol';
 import type { DriverIdentity } from '../drivers/xhs-search';
+import type { ErrorCode } from '../kernel/errors';
 
 export const searchOrigin = 'https://www.xiaohongshu.com/*';
 export const visionOrigin = 'https://www.doubao.com/*';
@@ -29,6 +30,7 @@ export type Job = {
   sources: Cover[];
   results: Result[];
   error: string;
+  errorCode?: ErrorCode;
   token: string;
   aiUrl: string;
   aiTab?: number | null;
@@ -39,8 +41,20 @@ export type Job = {
   replyUntil?: number;
 };
 export type Run = { id: string; recoveryId?: string };
-export type Queue = { jobs: Job[]; settings: Settings; active: Run | null; nextAt: number; appArtifacts?: Artifact[] };
+export type TaskEvent = {
+  at: number;
+  jobId: string;
+  status: Job['status'];
+  phase: string;
+  errorCode?: ErrorCode;
+};
+export type Queue = { jobs: Job[]; settings: Settings; active: Run | null; nextAt: number; appArtifacts?: Artifact[]; events?: TaskEvent[] };
 export type QueueView = Omit<Queue, 'appArtifacts'>;
+
+export function recordTaskEvent(queue: Queue, job: Job) {
+  const { id: jobId, status, phase, errorCode } = job;
+  queue.events = [...(queue.events ?? []).slice(-99), { at: Date.now(), jobId, status, phase, errorCode }];
+}
 export type Command =
   | { type: 'read' | 'pause' | 'retry' }
   | { type: 'add'; places: string[] }
@@ -70,9 +84,9 @@ export function interruptedStatus(phase: string): Job['status'] {
 }
 
 export function migrateLegacy(legacy?: { jobs?: Job[]; config?: Partial<Settings> }): Queue {
-  const jobs = Array.isArray(legacy?.jobs) ? legacy.jobs.map(job => {
+  const jobs: Job[] = Array.isArray(legacy?.jobs) ? legacy.jobs.map(job => {
     if (job.status === 'running' || job.status === 'failed' && interruptedStatus(job.phase) !== 'failed') {
-      return { ...job, status: interruptedStatus(job.phase), error: '旧任务中断，请核对原会话后继续。' };
+      return { ...job, status: interruptedStatus(job.phase), errorCode: 'TASK_INTERRUPTED', error: '旧任务中断，请核对原会话后继续。' };
     }
     return job;
   }) : [];
