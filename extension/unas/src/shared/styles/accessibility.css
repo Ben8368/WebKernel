@@ -38,6 +38,9 @@ button:disabled { cursor: not-allowed; }
   .mt-left-nav__section { flex-direction: row; flex: 0 0 auto; gap: var(--window-space-1); }
   .mt-left-nav__section--top { margin: 0; }
   .mt-left-nav__section--apps { width: auto; flex: 1 1 auto; flex-direction: row; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; }
+  .mt-left-nav__app-btn--active::before { inset: auto 3px 0; width: auto; height: 3px; }
+  .mt-left-nav__section--bottom { gap: 0; }
+  .mt-left-nav__utility:disabled { width: 32px; }
   .mt-left-nav__sep { width: 1px; height: 22px; margin: 0 var(--window-space-2); }
   .mt-main { bottom: 76px; left: 12px; }
   .mt-windows { left: 6px; right: 6px; bottom: 72px; }

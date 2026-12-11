@@ -1,5 +1,8 @@
 import { getRegisteredApp } from 'unas-src/shell/apps/appRegistry'
 import { useWindowStore } from 'unas-src/shell/windows/windowStore'
+import { LineIcon } from 'unas-src/shared/LineIcon'
+
+const dockControls = [['通知', 'bell'], ['账号', 'user'], ['设置', 'gear']] as const
 
 export function LeftNavbar() {
   const { windows, openWindow, minimizeWindow, focusWindow } = useWindowStore()
@@ -33,6 +36,13 @@ export function LeftNavbar() {
             </button>
           )
         })}
+      </div>
+      <div className="mt-left-nav__section mt-left-nav__section--bottom">
+        {dockControls.map(([label, icon]) => (
+          <button key={icon} type="button" className="mt-left-nav__utility" title={label} aria-label={label} disabled>
+            <LineIcon name={icon} />
+          </button>
+        ))}
       </div>
     </nav>
   )

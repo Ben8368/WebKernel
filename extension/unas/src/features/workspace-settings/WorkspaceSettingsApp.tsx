@@ -1,96 +1,72 @@
-import { useEffect, useRef, useState } from 'react'
-import { readStoredGrant, updateStoredGrant, type DirectoryGrant } from './directoryGrantStore'
+import { LineIcon } from 'unas-src/shared/LineIcon'
+import { StaticAppButton, StaticAppSearch } from 'unas-src/shared/StaticAppControls'
 
-type DirectoryPicker = (options: { mode: 'read'; id: string }) => Promise<DirectoryGrant['handle']>
-type Workspace = { grant?: DirectoryGrant; permission?: PermissionState }
+const sections = [
+  [['我的文件', 'arrowRight'], ['团队文件', 'arrowRight'], ['外接存储', 'arrowRight'],
+    ['远程挂载', 'arrowRight'], ['应用文件', 'app']],
+  [['他人共享', 'user'], ['我的共享', 'share'], ['外链管理', 'external']],
+  [['最近访问', 'clock'], ['我的收藏', 'star']],
+  [['回收站', 'trash'], ['管理员视角', 'user']],
+] as const
 
 export default function WorkspaceSettingsApp() {
-  const [workspace, setWorkspace] = useState<Workspace>()
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
-  const working = useRef(false)
-  const { grant, permission } = workspace ?? {}
-  const picker = (window as Window & { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker
-
-  async function refresh() {
-    const saved = await readStoredGrant()
-    setWorkspace({ grant: saved })
-    const permission = await saved?.handle.queryPermission({ mode: 'read' })
-    setWorkspace({ grant: saved, permission })
-  }
-
-  async function run(action?: () => Promise<void>) {
-    if (working.current) return
-    working.current = true
-    setBusy(true)
-    setError('')
-    let actionError = ''
-    try {
-      await action?.()
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        actionError = error instanceof Error ? error.message : '目录授权操作失败。'
-      }
-    }
-    try {
-      await refresh()
-      setError(actionError)
-    } catch {
-      setError(actionError || '无法读取目录授权，请重新校验或更换目录。')
-    } finally {
-      working.current = false
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    const recheck = () => { if (!document.hidden) void run() }
-    void run()
-    window.addEventListener('focus', recheck)
-    document.addEventListener('visibilitychange', recheck)
-    return () => {
-      window.removeEventListener('focus', recheck)
-      document.removeEventListener('visibilitychange', recheck)
-    }
-  }, [])
-
-  async function selectDirectory() {
-    if (!picker) throw new Error('当前浏览器不支持本地目录选择。')
-    const handle = await picker.call(window, { mode: 'read', id: 'autooai-workspace' })
-    if (await handle.queryPermission({ mode: 'read' }) !== 'granted') {
-      throw new Error('浏览器未授予所选目录的读取权限。')
-    }
-    await updateStoredGrant(grant?.id, { schemaVersion: 1, id: crypto.randomUUID(), createdAt: Date.now(), handle })
-  }
-
-  async function restoreDirectory(current: DirectoryGrant) {
-    if (await current.handle.requestPermission({ mode: 'read' }) !== 'granted') {
-      throw new Error('浏览器未恢复目录权限。可以重试或更换目录。')
-    }
-  }
-
   return (
-    <main className="business-app">
-      <section className="business-card" aria-label="本地目录">
-        <h2>本地目录</h2>
-        <p>{grant ? <strong>{grant.handle.name}</strong> : workspace ? '尚未关联目录' : '正在读取目录设置…'}</p>
-        {grant && <p role="status">
-          {permission === 'granted' ? '已获得读取权限' : permission ? '需要恢复读取权限' : '读取权限待校验'}
-        </p>}
-        {!picker && <p>当前浏览器不支持本地目录选择。</p>}
-        <div className="business-actions">
-          <button type="button" disabled={busy || !picker || !workspace}
-            onClick={() => void run(selectDirectory)}>{grant ? '更换目录' : '选择目录'}</button>
-          {grant && <>
-            {permission !== 'granted' && <button type="button" disabled={busy}
-              onClick={() => void run(() => restoreDirectory(grant))}>恢复授权</button>}
-            <button type="button" disabled={busy} onClick={() => void run()}>校验权限</button>
-            <button type="button" disabled={busy} onClick={() => void run(() => updateStoredGrant(grant.id))}>解除关联</button>
-          </>}
-          {!workspace && !busy && <button type="button" onClick={() => void run()}>重新读取</button>}
+    <div className="app-preview">
+      <aside className="app-preview-side" aria-label="文件位置">
+        <div className="app-preview-nav">
+          {sections.map(section => (
+            <ul key={section[0][0]}>
+              {section.map(([label, icon]) => (
+                <li key={label} className="app-preview-nav-item" aria-current={label === '我的文件' ? 'true' : undefined}>
+                  <LineIcon name={icon} />
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+          ))}
         </div>
-        {error && <p role="alert">{error}</p>}
-      </section>
-    </main>
+        <footer className="app-side-footer app-side-footer--border">
+          <LineIcon name="gear" /> 设置
+        </footer>
+      </aside>
+
+      <div className="app-preview-content">
+        <div className="app-preview-toolbar">
+          <div className="app-toolbar-row">
+            <div className="app-control-group">
+              <StaticAppButton icon="arrowLeft" label="后退" iconOnly muted />
+              <StaticAppButton icon="arrowRight" label="前进" iconOnly muted />
+            </div>
+            <StaticAppButton icon="refresh" label="刷新" iconOnly />
+            <span className="app-preview-address">我的文件</span>
+            <StaticAppSearch label="搜索" />
+          </div>
+          <div className="app-toolbar-row">
+            <StaticAppButton icon="upload" label="上传文件夹" />
+            <StaticAppButton icon="folder" label="新建文件夹" />
+            <StaticAppButton icon="download" label="下载" muted />
+            <StaticAppButton icon="trash" label="删除" muted />
+            <StaticAppButton icon="more" label="更多" muted />
+            <div className="app-toolbar-end">
+              <StaticAppButton icon="sort" label="排序" iconOnly />
+              <div className="app-control-group">
+                <StaticAppButton icon="list" label="列表视图" iconOnly muted />
+                <StaticAppButton icon="app" label="图标视图" iconOnly muted />
+                <StaticAppButton icon="columns" label="分栏视图" iconOnly muted />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="app-preview-empty workspace-preview-empty">
+          <strong>将文件夹拖拽到此处</strong>
+          <span>或者</span>
+          <div className="workspace-preview-actions">
+            <div><i className="workspace-preview-folder"><LineIcon name="add" /></i>新建文件夹</div>
+            <div><i className="workspace-preview-folder workspace-preview-folder--upload"><LineIcon name="upload" /></i>上传文件夹</div>
+          </div>
+        </div>
+        <footer className="app-content-footer">共 0 项</footer>
+      </div>
+    </div>
   )
 }

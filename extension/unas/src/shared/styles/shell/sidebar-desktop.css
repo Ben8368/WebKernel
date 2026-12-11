@@ -87,6 +87,21 @@ html, body, #root {
   gap: 6px;
 }
 
+.mt-left-nav__section--bottom { gap: 0; }
+.mt-left-nav__utility:disabled {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff3ef;
+  cursor: default;
+}
+.mt-left-nav__utility svg { width: 20px; height: 20px; }
+
 .mt-left-nav__sep {
   width: 100%;
   height: 1px;
@@ -95,6 +110,7 @@ html, body, #root {
 }
 
 .mt-left-nav__app-btn {
+  position: relative;
   width: 44px;
   height: 44px;
   display: flex;
@@ -117,9 +133,18 @@ html, body, #root {
   background: color-mix(in srgb, var(--window-accent) 8%, transparent);
 }
 
+.mt-left-nav__app-btn--active::before {
+  position: absolute;
+  inset: 3px auto 3px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: #368bff;
+  content: '';
+}
+
 .mt-left-nav__app-btn img {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
 }
 

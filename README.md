@@ -1,14 +1,14 @@
 # AutoOAI
 
-AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben8368/uNAS) 的桌面与窗口管理。壁纸、Dock 外观、原版文件管理和下载图标以及右侧卡片样式沿用飞牛 fnOS 参考页面。支持关联本地工作目录，并将文件直链提交给 Chrome 下载。
+AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben8368/uNAS) 的桌面与窗口管理。壁纸、Dock、右侧状态面板，以及「设置工作区」和「下载」的窗口外观沿用飞牛 fnOS 参考页面。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
 ## 架构
 
-工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。目录授权保存在扩展的 IndexedDB 中，重新打开时校验读取权限。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 AutoOAI 发起的 Chrome 下载。
+工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 AutoOAI 发起的 Chrome 下载。
 
-地点核验和签名 Core 客户端源码保留供后续接入，当前工作台提供目录设置和下载。
+「设置工作区」和「下载」当前为静态界面。已有目录授权记录保存在扩展的 IndexedDB 中。地点核验和签名 Core 客户端源码保留供后续接入。
 
 ## 安装
 
@@ -20,8 +20,7 @@ AutoOAI 是 Chrome MV3 独立工作台，沿用 [uNAS](https://github.com/Ben836
 ## 使用
 
 - 从桌面图标打开「设置工作区」或「下载」，使用 Dock 切换已打开的窗口。
-- 在「设置工作区」选择、更换或解除关联目录。浏览器需要重新授权时，点击「恢复授权」。
-- 在「下载」中提交文件直链或打开 Chrome 下载记录。
+- 点击桌面右上角的状态条可展开系统指标和任务中心。
 - 用右侧面板顶部的按钮展开或收起系统和任务。
 
 ## 发布配置

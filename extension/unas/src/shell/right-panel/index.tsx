@@ -25,7 +25,7 @@ export function RightPanel() {
     } catch {
       if (!signal.aborted) setError('无法读取系统指标。')
     }
-  }, 1000, isOpen)
+  }, isOpen ? 1000 : 5000)
 
   useVisibilityPolling(async signal => {
     const result = await readSystemDetails()
@@ -39,13 +39,18 @@ export function RightPanel() {
   const uptime = system ? formatCompactUptime(system.uptimeSeconds) : '等待采样'
 
   return (
-    <aside className="mt-right-panel" aria-label="运行状态">
+    <aside className="mt-right-panel" aria-label="运行状态" data-collapsed={!isOpen || undefined}>
       <button type="button" className="rp-panel-toggle" aria-label={isOpen ? '收起状态面板' : '展开状态面板'}
         aria-controls="runtime-status-panel" aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)}>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M3 5h18M3 10h16M3 15h8" />
-          <circle cx="17" cy="16" r="3" />
-        </svg>
+        {isOpen
+          ? <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 5h18M3 10h16M3 15h8" />
+            <circle cx="17" cy="16" r="3" />
+          </svg>
+          : <span className="rp-compact-metrics" role="group" aria-label="系统指标">
+            <span>CPU</span><strong>{formatPercent(error ? undefined : system?.cpuPercent)}</strong>
+            <span title="内存">RAM</span><strong>{formatPercent(error ? undefined : system?.memoryPercent)}</strong>
+          </span>}
         <svg className="rp-panel-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="m7 11 5-5 5 5M7 17l5-5 5 5" />
         </svg>
@@ -86,6 +91,10 @@ export function RightPanel() {
       </div>
     </aside>
   )
+}
+
+function formatPercent(value: number | undefined) {
+  return value === undefined ? '—' : `${Math.round(value)}%`
 }
 
 function Detail({ label, value }: { label: string; value?: string }) {
