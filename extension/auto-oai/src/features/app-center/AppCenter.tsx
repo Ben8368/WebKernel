@@ -7,11 +7,13 @@ import {
 import type { Catalog, Entry } from '../../../../app-catalog/protocol';
 import { capabilityLabels } from '../../../../kernel/capabilities';
 import { runSandboxApp, type SampleResult } from '../../../../app-catalog/sandbox';
-import { locationAppId } from '../../../../location-check/definition';
+import { getDesktopApp } from 'auto-oai-src/shell/apps/appRegistry';
+import { useWindowStore } from 'auto-oai-src/shell/windows/windowStore';
 
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 export default function AppCenter() {
+  const openWindow = useWindowStore(state => state.openWindow);
   const [catalog, setCatalog] = useState<Catalog>();
   const [installed, setInstalled] = useState<InstalledSnapshot>();
   const [catalogError, setCatalogError] = useState('');
@@ -85,6 +87,8 @@ export default function AppCenter() {
   }, []);
 
   async function launch(entry: Entry) {
+    const desktop = getDesktopApp(entry.id);
+    if (desktop) { openWindow(desktop.id); return; }
     if (controller.current) return;
     const active = new AbortController();
     controller.current = active;
@@ -100,8 +104,8 @@ export default function AppCenter() {
     finally { controller.current = null; setRunning(''); }
   }
 
-  const records = installed?.apps.filter(app => app.entry.id !== locationAppId) ?? [];
-  const online = catalog?.apps.filter(entry => entry.id !== locationAppId) ?? [];
+  const records = installed?.apps ?? [];
+  const online = catalog?.apps ?? [];
   const entries = new Map((onlyInstalled ? [] : online).map(entry => [entry.id, entry]));
   for (const app of records) if (!entries.has(app.entry.id)) entries.set(app.entry.id, app.entry);
 
@@ -116,9 +120,9 @@ export default function AppCenter() {
         </button>
       </nav>
     </aside>
-    <section className="app-preview-content" aria-label="Core 应用目录">
+    <section className="app-preview-content" aria-label="WebOS 应用目录">
       <header className="signed-app-toolbar">
-        <strong>{onlyInstalled ? '已安装应用' : 'Core 应用目录'}</strong>
+        <strong>{onlyInstalled ? '已安装应用' : 'WebOS 应用目录'}</strong>
         <button ref={refreshButton} className="app-tool-button" type="button" disabled={busy} onClick={() => void perform(refresh)}>刷新目录</button>
       </header>
       {catalogError && <p role="alert" className="signed-app-error">{catalogError}</p>}
@@ -148,9 +152,13 @@ export default function AppCenter() {
           const revoked = Boolean(local && installed?.revoked.includes(local.entry.manifestSha256));
           const offer = available && !catalog.revokedManifestDigests.includes(available.manifestSha256)
             && local?.entry.version !== available.version;
+          const desktop = getDesktopApp(entry.id);
           return <li key={entry.id} className="signed-app-card">
             <div className="signed-app-card-header">
-              <strong>{entry.title}</strong>
+              <strong className="signed-app-name">
+                {desktop && <img src={desktop.icon} alt="" width="24" height="24" />}
+                {desktop?.title ?? entry.title}
+              </strong>
               <span>{local ? `已安装 ${local.entry.version} · ${revoked ? '已撤销' : local.enabled ? '已启用' : '已停用'}` : `版本 ${entry.version}`}</span>
             </div>
             <p>{entry.description}</p>
@@ -166,7 +174,7 @@ export default function AppCenter() {
                 }}>{local ? `更新至 ${available.version}` : '安装'}</button>}
               {local && <>
                 <button className="app-tool-button" type="button" disabled={busy || !!running || !local.enabled || revoked || !!catalogError}
-                  onClick={() => void launch(local.entry)}>运行</button>
+                  onClick={() => void launch(local.entry)}>{desktop ? '打开' : '运行'}</button>
                 <button className="app-tool-button" type="button" disabled={busy || !!candidate || revoked && !local.enabled}
                   onClick={() => void perform(async () => {
                     await setAppState(entry.id, local.enabled ? 'disable' : 'enable');

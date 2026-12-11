@@ -11,6 +11,16 @@ const runtimes = {
         : capabilities.every(capability => capability === 'host.capabilities' || capability === 'sample.records')),
     read: (source: string) => ({ runtime: 'javascript' as const, source }),
   },
+  desktop: {
+    supports: (api: unknown) => api === 4,
+    file: 'desktop.json',
+    accepts: (id: string, capabilities: unknown[]) =>
+      (id === 'workspace-settings' || id === 'fetcher') && capabilities.length === 0,
+    read(source: string, id: string) {
+      if (JSON.parse(source)?.app !== id) throw new Error('桌面应用入口不匹配。');
+      return { runtime: 'desktop', windowId: id } as const;
+    },
+  },
   workflow: {
     supports: (api: unknown) => api === 2,
     file: 'location-check.json',
@@ -32,5 +42,5 @@ export function resolveRuntime(
   if (!handler.supports(apiVersion) || handler.file !== file
     || !Array.isArray(capabilities) || capabilities.length > 2 || new Set(capabilities).size !== capabilities.length
     || !handler.accepts(id, capabilities, apiVersion)) return undefined;
-  return { read: handler.read, capabilities: capabilities as Capability[] };
+  return { read: (source: string) => handler.read(source, id), capabilities: capabilities as Capability[] };
 }

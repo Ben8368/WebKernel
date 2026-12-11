@@ -30,7 +30,7 @@ export async function listActiveDownloads() {
 
 export async function cancelBrowserDownload(id: number) {
   const [item] = await chrome.downloads.search({ id })
-  if (!item || item.byExtensionId !== chrome.runtime.id) throw new Error('只能取消由 AutoOAI 发起的下载。')
+  if (!item || item.byExtensionId !== chrome.runtime.id) throw new Error('只能取消由 WebVPS 发起的下载。')
   if (item.state === 'in_progress') await chrome.downloads.cancel(id)
 }
 

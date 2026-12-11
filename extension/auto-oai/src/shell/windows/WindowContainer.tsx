@@ -1,3 +1,4 @@
+import { AppAccess } from 'auto-oai-src/shell/apps/AppAccess'
 import { getRegisteredApp } from 'auto-oai-src/shell/apps/appRegistry'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
@@ -59,7 +60,7 @@ export function WindowContainer() {
             onDrag={dragWindow}
             onResize={resizeWindow}
           >
-            <C />
+            {w.appType === 'app-center' ? <C /> : <AppAccess id={w.appType}><C /></AppAccess>}
           </AppWindow>
         )
       })}

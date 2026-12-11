@@ -102,7 +102,7 @@ export function RightPanel() {
             <div className="rp-system">
               <div className="rp-runtime">
                 <h2 id="system-status-title" className="rp-card-title">运行状态</h2>
-                <strong className="rp-system-name">AutoOAI</strong>
+                <strong className="rp-system-name">WebVPS</strong>
                 <div className="rp-uptime"><span>本次运行</span><strong>{uptime}</strong></div>
               </div>
               <div className="rp-gauges">

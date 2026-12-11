@@ -5,7 +5,7 @@ import { resolveRuntime } from './runtimes';
 declare const __CORE_APP_PUBLIC_KEY_B64__: string;
 declare const __CORE_APP_ROTATION_PUBLIC_KEY_B64__: string | undefined;
 
-const repository = 'Ben8368/oai-ads-workflow-core';
+const repository = 'Ben8368/WebOS';
 const catalogUrl = `https://raw.githubusercontent.com/${repository}/main/registry/catalog.json`;
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const digestPattern = /^[a-f0-9]{64}$/;

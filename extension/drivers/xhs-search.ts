@@ -1,7 +1,7 @@
 import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-distribution';
 
 declare const __CORE_DRIVER_PUBLIC_KEY_B64__: string;
-const repository = 'Ben8368/oai-ads-workflow-core';
+const repository = 'Ben8368/WebOS';
 const catalogUrl = `https://raw.githubusercontent.com/${repository}/main/registry/drivers.json`;
 const releaseUrl = `https://github.com/${repository}/releases/download`;
 const keyId = 'core-driver-v1';

@@ -8,7 +8,7 @@ import test from "node:test";
 import { assertCoreReady, getCorePrompt, parseCoreReply } from "../extension/lib/core-client";
 
 test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
-  const core = resolve(process.env.CORE_WORKSPACE);
+  const core = resolve(process.env.CORE_WORKSPACE || "vendor/WebOS");
   const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const json = async path => JSON.parse(await readFile(path, "utf8"));
@@ -58,8 +58,8 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
     delete globalThis.__BUILD_SIGNING_PUBLIC_KEY_B64__;
   });
 
-  const root = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/v${coreVersion}`;
-  const configUrl = "https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json";
+  const root = `https://github.com/Ben8368/WebOS/releases/download/v${coreVersion}`;
+  const configUrl = "https://raw.githubusercontent.com/Ben8368/WebOS/main/runtime-config.json";
   const files = new Map([[metaUrl, await readFile(join("dist", artifactName, "build-meta.json"))]]);
   for (const asset of ["core.wasm", "runtime-manifest.json", "runtime-manifest.sig"]) {
     files.set(`${root}/${asset}`, await readFile(join(core, "dist", asset)));

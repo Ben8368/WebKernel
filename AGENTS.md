@@ -1,13 +1,14 @@
-# oai-ads-workflow-mv3 开发约定
+# WebKernel 开发约定
 
-本仓库是 Chrome MV3 浏览器扩展 AutoOAI 的 TypeScript 源码，提供独立工作台并保留地点核验的后台流程与历史数据兼容逻辑。扩展从 `Ben8368/oai-ads-workflow-core` 的 GitHub Releases 下载签名 Wasm 并在本地执行。不部署任何服务。
+本仓库是 Chrome MV3 浏览器扩展 WebVPS 的 TypeScript 源码，提供独立工作台、签名应用中心和地点核验后台兼容逻辑。扩展从 `Ben8368/WebOS` 的 GitHub Releases 下载签名 Wasm 并在本地执行。不部署任何服务。
 
 ## 目录
 
 | 路径 | 内容 |
 | --- | --- |
 | `extension/background-entry.ts`、`background.ts` | Service Worker：打开或聚焦独立工作台、接收核验命令、唤醒后台任务 |
-| `extension/auto-oai/` | AutoOAI 桌面、应用窗口、核心状态、系统与任务面板 |
+| `extension/auto-oai/` | WebVPS 桌面、应用窗口、核心状态、系统与任务面板 |
+| `vendor/WebOS/apps/` | 随构建打包的 WebOS 应用源码，Git 子模块固定提交 |
 | `extension/location-check/` | 地点核验任务执行、网站动作、IndexedDB 检查点及旧记录迁移 |
 | `extension/panel.ts` | 原浮窗流程，供现有回归夹具使用 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
@@ -15,7 +16,7 @@
 | `extension/lib/core-client.ts` | 下载并验签运行清单、校验 Wasm 大小与 SHA-256、调用 JSON ABI |
 | `extension/lib/build-metadata.ts`、`build-meta.json` | 发布凭证（`buildId`、`releasedAt`、`expiresAt`、签名）及本地验签 |
 | `extension/lib/workflow-data.ts`、`xlsx.ts` | XLSX/CSV/TXT 地点解析、去重，CSV 导出（防公式注入） |
-| `scripts/build.mjs`、`package.mjs` | esbuild 构建到 `dist/AutoOAI/`；`--release` 时签署凭证并打包 ZIP |
+| `scripts/build.mjs`、`package.mjs` | esbuild 构建到 `dist/WebVPS/`；`--release` 时签署凭证并打包 ZIP |
 | `tests/` | Node 测试；`runtime-contract.test.mjs` 需要本地 Core 仓库 |
 
 ## 与 Core 的契约
@@ -43,7 +44,7 @@
 
 - 扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下加载。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
-- `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
+- `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `WebVPS-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
 - Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
 - 未签名的开发构建可用于操作工作台。后台网站核验使用已登记且租期有效的签名发布构建。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
@@ -53,16 +54,17 @@
 提交前运行，与 CI 一致：
 
 ```powershell
+git submodule update --init
 npm ci
 npm test
 npm run typecheck
 npm run build
 ```
 
-改动 `core-client.ts`、`core-config.ts` 或构建元数据时，先在本地 Core 仓库执行 `cargo build --locked --release --target wasm32-unknown-unknown`，再运行契约测试：
+改动 `core-client.ts`、`core-config.ts` 或构建元数据时，在 WebKernel 根目录构建子模块的 Wasm 并运行契约测试。用独立的 WebOS 工作区测试时，在该目录构建 Wasm 并设置 `CORE_WORKSPACE`。
 
 ```powershell
-$env:CORE_WORKSPACE = '..\oai-ads-workflow-core'
+cargo build --manifest-path vendor/WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 
