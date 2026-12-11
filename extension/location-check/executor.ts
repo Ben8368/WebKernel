@@ -41,7 +41,7 @@ export async function recoverReply(job: Job, settings: Settings, save: Checkpoin
     const parsed = await services.parseCoreReply(raw, job.token, core);
     return parsed ? { value: parsed } : { reason: '等待符合格式的稳定回复' };
   }, job.replyUntil, '豆包回复', signal);
-  await save({ status: 'done', phase: '', results, error: '' });
+  await save({ status: 'done', phase: '', results, error: '', errorCode: undefined });
 }
 
 export async function executePlace(job: Job, settings: Settings, save: Checkpoint, signal: AbortSignal, services: TaskServices, workflow: Workflow) {

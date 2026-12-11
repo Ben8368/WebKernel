@@ -1,3 +1,5 @@
+import { createSandboxMessageReader } from './sandbox-messages';
+
 window.addEventListener('message', function start(event) {
   if (event.source !== parent || event.origin !== `chrome-extension://${location.host}`
     || event.data?.type !== 'run-app' || typeof event.data.source !== 'string' || event.ports.length !== 1) return;
@@ -14,6 +16,7 @@ window.addEventListener('message', function start(event) {
     return;
   }
   const timer = setTimeout(stop, 5000);
+  const readMessage = createSandboxMessageReader();
   function stop() {
     clearTimeout(timer);
     worker.terminate();
@@ -21,7 +24,16 @@ window.addEventListener('message', function start(event) {
     port.close();
   }
   window.addEventListener('pagehide', stop, { once: true });
-  worker.onmessage = ({ data }) => port.postMessage(data);
+  worker.onmessage = ({ data }) => {
+    try {
+      const message = readMessage(data);
+      port.postMessage(message);
+      if (message.type !== 'request') stop();
+    } catch (error) {
+      port.postMessage({ type: 'error', message: error instanceof Error ? error.message : '沙箱应用运行失败。' });
+      stop();
+    }
+  };
   worker.onerror = () => {
     port.postMessage({ type: 'error', message: '沙箱应用运行失败。' });
     stop();

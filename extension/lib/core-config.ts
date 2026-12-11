@@ -1,4 +1,7 @@
-const configUrl = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/runtime-config.json';
+import { releaseSource } from './release-source';
+import { PlatformError } from '../kernel/errors';
+
+const configUrl = releaseSource.index('runtime-config.json');
 
 export function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number), b = right.split('.').map(Number);
@@ -13,7 +16,7 @@ export async function loadCoreConfig(): Promise<any> {
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
     });
   } catch {
-    throw new Error('无法从 GitHub 读取核心仓库配置，请检查网络后重试。');
+    throw new PlatformError('CORE_CONFIG_UNAVAILABLE', '无法从 GitHub 读取核心仓库配置，请检查网络后重试。');
   }
   if (response.status === 404) throw new Error('核心仓库未公开或运行配置不可访问，核验任务已停用。');
   if (!response.ok) throw new Error(`GitHub 核心配置读取失败 (HTTP ${response.status})。`);

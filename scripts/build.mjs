@@ -58,11 +58,16 @@ if (coreAppRotationPublicKey && (!coreAppPublicKey || coreAppRotationPublicKey =
 const coreDriverPublicKey = readDistributionPublicKey("CORE_DRIVER_PUBLIC_KEY_B64");
 const runtimeKeyName = "CORE_RUNTIME_PUBLIC_KEY_B64";
 const chromeKeyName = "CHROME_EXTENSION_PUBLIC_KEY_B64";
-const runtimeDer = process.env[runtimeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey)
+const coreRuntimeRotationPublicKey = readDistributionPublicKey("CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64");
+const runtimeDer = process.env[runtimeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey || coreRuntimeRotationPublicKey)
   ? readRsaSpki(runtimeKeyName, process.env[runtimeKeyName]) : undefined;
-const chromeDer = process.env[chromeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey)
+const chromeDer = process.env[chromeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey || coreRuntimeRotationPublicKey)
   ? readRsaSpki(chromeKeyName, process.env[chromeKeyName]) : undefined;
 const distributionPeers = [runtimeDer?.toString("base64"), chromeDer?.toString("base64")];
+if (coreRuntimeRotationPublicKey && (!runtimeDer
+  || [coreAppPublicKey, coreAppRotationPublicKey, coreDriverPublicKey, ...distributionPeers].includes(coreRuntimeRotationPublicKey))) {
+  throw new Error("Core runtime key rotation requires a distinct RSA public key.");
+}
 if (coreDriverPublicKey && [coreAppPublicKey, coreAppRotationPublicKey, ...distributionPeers].includes(coreDriverPublicKey)) {
   throw new Error("The driver key must be separate from the other signing keys.");
 }
@@ -102,6 +107,9 @@ if (isRelease) {
   coreRuntimePublicKey = runtimeDer.toString("base64");
   if (coreAppRotationPublicKey && buildSigningPublicKey === coreAppRotationPublicKey) {
     throw new Error("The app rotation key must be separate from the other signing keys.");
+  }
+  if (coreRuntimeRotationPublicKey && buildSigningPublicKey === coreRuntimeRotationPublicKey) {
+    throw new Error("The Core runtime rotation key must be separate from the other signing keys.");
   }
   if (coreDriverPublicKey && buildSigningPublicKey === coreDriverPublicKey) {
     throw new Error("The driver key must be separate from the other signing keys.");
@@ -147,6 +155,7 @@ const signingDefines = {
   __CORE_DRIVER_PUBLIC_KEY_B64__: JSON.stringify(coreDriverPublicKey),
   __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
   __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+  __CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimeRotationPublicKey),
 };
 await build({
   ...commonBuildOptions,

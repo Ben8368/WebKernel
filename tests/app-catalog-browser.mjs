@@ -182,18 +182,20 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await visible('已安装 1.1.1 · 已启用');
 
     const denied = version('1.2.0', initialSource, []);
-    index = publish(5, denied);
+    const firstRevocation = [updated.manifestSha256];
+    const revocations = [...firstRevocation, denied.manifestSha256];
+    index = publish(5, denied, firstRevocation);
     await refresh();
     await button('更新至 1.2.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('读取测试数据的权限已拒绝。');
 
-    index = publish(6, denied, [denied.manifestSha256]);
+    index = publish(6, denied, revocations);
     await refresh();
     await visible('已安装 1.2.0 · 已撤销');
     assert.ok(await button('运行').isDisabled());
-    index = publish(5, denied);
+    index = publish(5, denied, firstRevocation);
     await refresh();
     await visible('应用目录版本已回退，或同一序号包含不同内容。');
 
@@ -203,7 +205,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       self.postMessage({ type: 'result', title: self.location.origin === 'null' && !globalThis.chrome?.runtime && blocked
         ? '沙箱隔离验证通过' : '沙箱隔离异常', rows: [] });
     };`), []);
-    index = publish(7, isolationProbe, [denied.manifestSha256]);
+    index = publish(7, isolationProbe, revocations);
     await refresh();
     await button('更新至 1.3.0').click();
     await button('确认安装').click();
@@ -212,7 +214,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     assert.equal(sandboxNetworkAttempts, 0);
 
     const sparse = version('1.4.0', Buffer.from("self.onmessage = () => self.postMessage({type: 'result', title: '空槽', rows: Array(1)});"), []);
-    index = publish(8, sparse, [denied.manifestSha256]);
+    index = publish(8, sparse, revocations);
     await refresh();
     await button('更新至 1.4.0').click();
     await button('确认安装').click();
@@ -220,7 +222,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await visible('应用返回了无效的测试结果。');
 
     const loop = version('1.5.0', Buffer.from('self.onmessage = () => { while (true) {} };'), []);
-    index = publish(9, loop, [denied.manifestSha256]);
+    index = publish(9, loop, revocations);
     await refresh();
     await button('更新至 1.5.0').click();
     await button('确认安装').click();
@@ -244,7 +246,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       assets.set(`${repo}${app.tag}/${file}`, await readFile(join(generated, app.tag, file)));
     }
     index = signAppDocument({
-      ...initialDocument, sequence: 10, apps: [app.entry], revokedManifestDigests: [denied.manifestSha256],
+      ...initialDocument, sequence: 10, apps: [app.entry], revokedManifestDigests: revocations,
     }, rotation.privateKey);
     await page.locator('.signed-app-center').getByRole('button', { name: '全部应用', exact: true }).click();
     await refresh();
@@ -268,7 +270,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       }
     }
     index = signAppDocument({
-      ...initialDocument, sequence: 11, apps: entries, revokedManifestDigests: [denied.manifestSha256],
+      ...initialDocument, sequence: 11, apps: entries, revokedManifestDigests: revocations,
     }, rotation.privateKey);
     await refresh();
     for (const [id, title, content, , confirmation] of desktopCases) {

@@ -1,7 +1,8 @@
 import { appStorageKey, installedApps, type authorizeLaunch, type InstalledSnapshot } from './manager';
 import { createSandboxCapabilities } from '../kernel/capabilities';
+import { createSandboxMessageReader, type SampleResult } from './sandbox-messages';
 
-export type SampleResult = { title: string; rows: string[] };
+export type { SampleResult } from './sandbox-messages';
 
 const stopError = () => new Error('应用运行已停止。');
 
@@ -27,7 +28,7 @@ export async function runSandboxApp(
     iframe.sandbox.add('allow-scripts');
     iframe.hidden = true;
     iframe.title = '应用沙箱';
-    const requests = new Set<number>();
+    const readMessage = createSandboxMessageReader();
     let done = false;
 
     function finish(error?: Error, result?: SampleResult) {
@@ -50,34 +51,25 @@ export async function runSandboxApp(
         && !current(changes[appStorageKey].newValue as InstalledSnapshot | undefined)) abort();
     }
 
-    async function handle(data: any) {
+    async function handle(message: unknown) {
       if (done) return;
+      const data = readMessage(message);
       const state = current(await installedApps());
       if (done) return;
       if (!state || Date.now() >= expires) throw stopError();
       switch (data?.type) {
         case 'request': {
           const { requestId, method } = data;
-          if (!Number.isSafeInteger(requestId) || requestId < 1 || requests.has(requestId) || requests.size >= 8) {
-            throw new Error('应用请求次数或编号无效。');
-          }
-          requests.add(requestId);
           const result = session.invoke(method, data.args, state.grants);
           channel.port1.postMessage({ type: 'response', requestId, ...result });
           break;
         }
         case 'result':
-          if (typeof data.title !== 'string' || !data.title.trim() || data.title.length > 120 || !Array.isArray(data.rows)
-            || data.rows.length > 20 || !Array.from(data.rows).every(row => typeof row === 'string' && row.length <= 200)) {
-            throw new Error('应用返回了无效的测试结果。');
-          }
           finish(undefined, { title: data.title, rows: data.rows });
           break;
         case 'error':
-          finish(new Error(typeof data.message === 'string' ? data.message.slice(0, 160) : '沙箱应用运行失败。'));
+          finish(new Error(data.message));
           break;
-        default:
-          throw new Error('应用发送了无效的消息。');
       }
     }
 

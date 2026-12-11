@@ -37,3 +37,14 @@ jobs:
       - run: node --import tsx --test tests/runtime-contract.test.mjs
         env:
           CORE_WORKSPACE: core
+      - name: Verify application lifecycle and task recovery in Chromium
+        env:
+          CORE_WORKSPACE: core
+        run: |
+          set -euo pipefail
+          playwright_dir="$RUNNER_TEMP/webvps-playwright"
+          npm install --prefix "$playwright_dir" --no-save --no-audit --no-fund playwright@1.58.2
+          export PLAYWRIGHT_MODULE="$playwright_dir/node_modules/playwright"
+          node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
+          export CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
+          node --test tests/app-catalog-browser.mjs tests/location-app-browser.mjs

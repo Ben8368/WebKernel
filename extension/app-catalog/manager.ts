@@ -1,4 +1,5 @@
 import { requireAppGrants, type Capability } from '../kernel/capabilities';
+import { PlatformError } from '../kernel/errors';
 import { fetchArtifact, fetchCatalog, verifyArtifact, type Artifact, type Catalog, type Entry } from './protocol';
 
 export type InstalledApp = Artifact & { enabled: boolean; grants: Capability[] };
@@ -22,9 +23,15 @@ function hostVersion() { return chrome.runtime.getManifest().version; }
 
 export function assertCatalogAdvance(previous: Pick<InstalledSnapshot, 'sequence' | 'digest'>, catalog: Catalog) {
   if (catalog.sequence < previous.sequence || catalog.sequence === previous.sequence && catalog.digest !== previous.digest) {
-    throw new Error('应用目录版本已回退，或同一序号包含不同内容。');
+    throw new PlatformError('CATALOG_ROLLBACK', '应用目录版本已回退，或同一序号包含不同内容。');
   }
-  if (catalog.expires <= Date.now()) throw new Error('应用目录已过期。');
+  if (catalog.expires <= Date.now()) throw new PlatformError('CATALOG_EXPIRED', '应用目录已过期。');
+}
+
+function assertRetainedRevocations(state: InstalledSnapshot, catalog: Catalog) {
+  if (state.revoked.some(digest => !catalog.revokedManifestDigests.includes(digest))) {
+    throw new PlatformError('CATALOG_ROLLBACK', '新应用目录缺少已生效的撤销记录。');
+  }
 }
 
 export async function refreshCatalog(): Promise<Catalog> {
@@ -32,6 +39,7 @@ export async function refreshCatalog(): Promise<Catalog> {
   await appLock(async () => {
     const state = await installedApps();
     assertCatalogAdvance(state, catalog);
+    assertRetainedRevocations(state, catalog);
     if (catalog.sequence !== state.sequence) {
       await save({ ...state, sequence: catalog.sequence, digest: catalog.digest, revoked: catalog.revokedManifestDigests });
     }
@@ -54,18 +62,17 @@ export async function installApp(candidate: InstallCandidate, granted: Capabilit
     const state = await installedApps();
     assertCatalogAdvance(state, catalog);
     const { id, manifestSha256 } = artifact.entry;
-    if (state.revoked.includes(manifestSha256) || !catalog.apps.some(entry => entry.id === id && entry.manifestSha256 === manifestSha256)) {
-      throw new Error('应用目录已变化，请刷新后再安装。');
+    const entry = catalog.apps.find(item => item.id === id && item.manifestSha256 === manifestSha256);
+    if (!entry || state.revoked.includes(manifestSha256)) {
+      throw new PlatformError('APP_UNAVAILABLE', '应用目录已变化，请刷新后再安装。');
     }
     const previous = state.apps.find(app => app.entry.id === id);
     if (!previous && state.apps.length >= 16) throw new Error('已达到应用安装数量上限。');
     if (previous?.entry.version === artifact.entry.version && previous.entry.manifestSha256 !== manifestSha256) {
       throw new Error('同一应用版本的签名清单已改变。');
     }
-    const entry = catalog.apps.find(item => item.id === id);
     const next = { ...artifact, entry, enabled: previous?.enabled ?? true, grants: capabilities };
-    state.apps = [...state.apps.filter(app => app.entry.id !== id), next];
-    await save(state);
+    await save({ ...state, apps: [...state.apps.filter(app => app.entry.id !== id), next] });
   });
 }
 
@@ -87,14 +94,17 @@ export async function setAppState(id: string, action: 'enable' | 'disable' | 're
 
 export async function authorizeLaunch(id: string, pinned?: Artifact) {
   const catalog = await refreshCatalog();
-  const state = await installedApps();
-  assertCatalogAdvance(state, catalog);
-  const installed = state.apps.find(item => item.entry.id === id);
-  const artifact = pinned ?? installed;
-  if (!installed?.enabled || !artifact || artifact.entry.id !== id || state.revoked.includes(artifact.entry.manifestSha256)) {
-    throw new Error('应用已停用、卸载或撤销。');
-  }
-  const verified = await verifyArtifact(artifact, hostVersion());
-  requireAppGrants(verified.capabilities, installed.grants);
-  return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires };
+  return appLock(async () => {
+    const state = await installedApps();
+    assertCatalogAdvance(state, catalog);
+    const installed = state.apps.find(item => item.entry.id === id);
+    const artifact = pinned ?? installed;
+    if (!installed?.enabled || !artifact || artifact.entry.id !== id || state.revoked.includes(artifact.entry.manifestSha256)) {
+      throw new PlatformError('APP_UNAVAILABLE', '应用已停用、卸载或撤销。');
+    }
+    const verified = await verifyArtifact(artifact, hostVersion());
+    if (catalog.expires <= Date.now()) throw new PlatformError('CATALOG_EXPIRED', '应用目录已过期。');
+    requireAppGrants(verified.capabilities, installed.grants);
+    return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires };
+  });
 }
