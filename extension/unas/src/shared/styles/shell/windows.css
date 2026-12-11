@@ -53,7 +53,7 @@
 
 .mt-window-header {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   height: var(--app-window-header-height);
@@ -65,6 +65,8 @@
   flex-shrink: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--window-text) 13%, transparent);
 }
+
+.mt-window-header--pinned { background: var(--window-surface); }
 
 .mt-window-brand {
   display: flex;

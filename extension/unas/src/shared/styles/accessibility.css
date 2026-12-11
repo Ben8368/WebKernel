@@ -30,6 +30,7 @@ button:disabled { cursor: not-allowed; }
   .mt-windows { right: 10px; bottom: 10px; }
   .mt-window { inset: 0 !important; width: 100% !important; height: 100% !important; }
   .mt-window:not(.mt-window--active) { display: none; }
+  .mt-window-header--pinned { top: auto !important; background: transparent; }
   .mt-resize-handle, .mt-window-btn:is([title='最大化'], [title='还原']) { display: none; }
   .mt-main { right: 12px; }
 }

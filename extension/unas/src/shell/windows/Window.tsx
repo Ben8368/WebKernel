@@ -17,22 +17,30 @@ interface WindowProps {
 export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 0, y = 0,
   isMaximized, isMinimized, isActive, zIndex, appType, isLaunchPending = false, children, onClose, onMinimize, onMaximize, onFocus, onDrag, onResize }: WindowProps) {
   const root = useRef<HTMLDivElement>(null)
-  const [viewport, setViewport] = useState({ width: 960, height: 640, screen: { left: 0, right: 960 } })
+  const [viewport, setViewport] = useState({ width: 960, height: 640, screen: { left: 0, right: 960, top: 0, bottom: 640 } })
   const [hasMoved, setHasMoved] = useState(false)
   const drag = useRef<{ pointerId: number; x: number; y: number; bounds: WindowBounds; corner?: ResizeCorner } | null>(null)
   const boundsViewport = hasMoved ? viewport : { width: viewport.width, height: viewport.height }
   const bounds = fitWindow({ width, height, x, y }, boundsViewport)
+  // Keep the title bar reachable while the rest of the window moves above the viewport.
+  const titleOffset = isMaximized ? 0 : Math.max(0, viewport.screen.top - bounds.y)
   useLayoutEffect(() => {
     const parent = root.current?.parentElement
     if (!parent) return
     const update = () => {
       const width = parent.clientWidth
       const height = parent.clientHeight
-      const left = -parent.getBoundingClientRect().left
+      const rect = parent.getBoundingClientRect()
+      const left = -rect.left
+      const top = -rect.top
       const right = document.documentElement.clientWidth + left
-      setViewport(previous => previous.width === width && previous.height === height && previous.screen.left === left && previous.screen.right === right
-        ? previous
-        : { width, height, screen: { left, right } })
+      const bottom = document.documentElement.clientHeight + top
+      setViewport(previous => {
+        const screen = previous.screen
+        if (previous.width === width && previous.height === height &&
+          screen.left === left && screen.right === right && screen.top === top && screen.bottom === bottom) return previous
+        return { width, height, screen: { left, right, top, bottom } }
+      })
     }
     const observer = new ResizeObserver(update)
     observer.observe(parent)
@@ -67,7 +75,9 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
       className={`mt-window ${isActive ? 'mt-window--active' : ''} ${isMaximized ? 'mt-window--maximized' : ''}`}
       style={{ visibility: isLaunchPending ? 'hidden' : undefined, display: isMinimized ? 'none' : undefined, width: isMaximized ? '100%' : bounds.width, height: isMaximized ? '100%' : bounds.height, left: isMaximized ? 0 : bounds.x, top: isMaximized ? 0 : bounds.y, zIndex }}
       onPointerDown={() => onFocus(windowId)} onFocusCapture={() => { if (!isActive) onFocus(windowId) }}>
-      <div className="mt-window-header" onPointerDown={(event) => start(event)} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
+      <div className={titleOffset > 0 ? 'mt-window-header mt-window-header--pinned' : 'mt-window-header'}
+        style={titleOffset > 0 ? { top: titleOffset } : undefined}
+        onPointerDown={(event) => start(event)} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
         onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest('button')) onMaximize(windowId) }}>
         <div className="mt-window-brand"><img src={getRegisteredApp(appType).icon} alt="" /><strong>{title}</strong></div>
         <div className="mt-window-controls">
