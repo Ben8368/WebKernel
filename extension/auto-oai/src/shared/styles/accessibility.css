@@ -1,0 +1,55 @@
+:root { --desktop-top: 20px; }
+html, body, #root { font-family: system-ui, 'Microsoft YaHei', sans-serif; }
+button, textarea { font: inherit; min-height: 36px; }
+button:not(:disabled) { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--window-focus-ring) !important; outline-offset: 2px; }
+.mt-window:focus-visible { outline-offset: -3px; }
+.mt-window-header, .mt-resize-handle { touch-action: none; }
+.mt-main, .mt-windows { top: var(--desktop-top); }
+.mt-windows { left: 72px; right: 20px; bottom: 16px; }
+.mt-window { min-width: 0; min-height: 0; }
+.mt-left-nav__section--apps { overflow-y: auto; min-height: 0; width: 100%; align-items: center; }
+.mt-window-btn:focus-visible { outline-offset: -4px; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .mt-window-body { background: var(--window-surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  .mt-desktop { background: Canvas; }
+  .mt-window, .mt-right-panel, .rp-card, .rp-panel-toggle, .mt-left-nav { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .mt-right-panel { --rp-text: CanvasText; --rp-muted: CanvasText; --rp-border: CanvasText; --rp-blue: Highlight; }
+  .rp-gauge-track { stroke: GrayText; }
+  .mt-window-btn:is(:hover, :active) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :focus-visible { outline: 3px solid Highlight !important; }
+}
+@media (max-width: 1100px) {
+  .mt-windows { right: 10px; bottom: 10px; }
+  .mt-window { inset: 0 !important; width: 100% !important; height: 100% !important; }
+  .mt-window:not(.mt-window--active) { display: none; }
+  .mt-window-header--pinned { top: auto !important; background: transparent; }
+  .mt-resize-handle, .mt-window-btn:is([title='最大化'], [title='还原']) { display: none; }
+  .mt-main { right: 12px; }
+}
+@media (max-width: 600px) {
+  :root { --desktop-top: 12px; }
+  .mt-left-nav { top: auto; right: 12px; bottom: 8px; left: 12px; width: auto; height: 56px; flex-direction: row; padding: 0 var(--window-space-2); }
+  .mt-left-nav__section { flex-direction: row; flex: 0 0 auto; gap: var(--window-space-1); }
+  .mt-left-nav__section--top { margin: 0; }
+  .mt-left-nav__section--apps { width: auto; flex: 1 1 auto; flex-direction: row; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; }
+  .mt-left-nav__app-btn--active::before { inset: auto 3px 0; width: auto; height: 3px; }
+  .mt-left-nav__section--bottom { gap: 0; }
+  .mt-left-nav__utility:disabled { width: 32px; }
+  .mt-left-nav__sep { width: 1px; height: 22px; margin: 0 var(--window-space-2); }
+  .mt-main { bottom: 76px; left: 12px; }
+  .mt-windows { left: 6px; right: 6px; bottom: 72px; }
+  .mt-window-header { padding-left: 8px; }
+  .mt-window-brand img { display: none; }
+  .mt-window-brand { font-size: 13px; }
+}
+@media (pointer: coarse) {
+  button { min-height: 44px; }
+}

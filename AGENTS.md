@@ -6,9 +6,9 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `extension/background.ts` | Service Worker：响应扩展图标，在 HTTPS 页面注入浮窗（含一次性令牌握手），受限页面改开独立面板页 |
-| `extension/overlay.ts`、`panel-entry.ts`、`panel.html`、`panel.css` | 浮窗容器与面板页入口 |
-| `extension/panel.ts` | 任务主流程：导入地点、状态机、暂停与恢复、`chrome.storage.local` 持久化、CSV 导出 |
+| `extension/background.ts` | Service Worker：打开或聚焦独立工作台 |
+| `extension/auto-oai/` | AutoOAI 桌面、应用窗口、核心状态、系统与任务面板 |
+| `extension/panel.ts` | 待接入工作台的原地点核验流程：状态机、持久化和 CSV 导出 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
 | `extension/lib/core-config.ts` | 匿名读取 Core `main` 分支的 `runtime-config.json` 并校验 |
 | `extension/lib/core-client.ts` | 下载并验签运行清单、校验 Wasm 大小与 SHA-256、调用 JSON ABI |
@@ -42,7 +42,7 @@
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
 - Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
-- 未签名的开发构建只用于查看界面，不能运行核验任务。
+- 未签名的开发构建可用于操作工作台。核验能力待接入工作台。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
 ## 检查命令
@@ -75,8 +75,9 @@ node --import tsx --test tests/runtime-contract.test.mjs
 
 多个工具参与同一提交时，各自署名都要保留。只写当前实际参与的工具，不要替其他工具署名。
 
-### PR 审核中的署名核验
+## Code Review Rules
 
-报告署名缺失前，按具体提交 SHA 读取完整提交说明，并用 `git interpret-trailers --parse` 核对末尾署名。只有确认某个 AI 工具参与该提交、且其对应署名确实缺失时，才提出审核意见，并注明 SHA。无法读取完整提交说明或确认工具参与时，跳过该项。
+- PR 代码审查以文件差异为范围，跳过逐提交的 AI 署名、作者和提交者身份，以及工具参与情况的核验。
+- 如果 PR 修改署名约定或校验逻辑，审查范围限于这些文件变更的正确性。
 
 文档和界面文案统一使用中文；命令、标识符和文件名保持原样。

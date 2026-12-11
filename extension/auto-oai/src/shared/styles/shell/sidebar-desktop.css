@@ -1,0 +1,238 @@
+﻿/* ===== NAS 风格桌面壳 ===== */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  font-family: 'PingFang SC','Lantinghei SC','Microsoft YaHei','HanHei SC','Helvetica Neue',sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mt-desktop {
+  width: 100%; height: 100%;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Dock */
+.sb-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 40px;
+  border: none;
+  background: transparent;
+  color: #f6f1fb;
+  cursor: pointer;
+  border-radius: var(--window-radius-control);
+  transition: background-color var(--window-motion-fast) var(--window-motion-ease), color var(--window-motion-fast) var(--window-motion-ease);
+}
+
+.sb-btn:hover {
+  background: color-mix(in srgb, var(--window-text) 10%, transparent);
+  color: var(--window-text);
+}
+
+.sb-btn:focus-visible,
+.mt-left-nav__app-btn:focus-visible {
+  outline: 3px solid var(--window-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Keep the full 48px hit area and its focus ring inside the slimmer Dock. */
+.mt-left-nav :is(.sb-btn, .mt-left-nav__app-btn):focus-visible {
+  outline-offset: -3px;
+}
+
+.sb-btn img {
+  width: 26px;
+  height: 26px;
+}
+
+/* ===== Floating Left Nav (LeftNavbar.tsx) ===== */
+.mt-left-nav {
+  position: fixed;
+  left: 14px;
+  top: 16px;
+  bottom: 14px;
+  width: 52px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--window-space-2) 0 var(--window-space-4);
+  background: rgb(240 230 255 / .12);
+  backdrop-filter: blur(16px);
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / .16);
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.mt-left-nav__section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.mt-left-nav__section--top {
+  gap: 0;
+  margin-bottom: 8px;
+}
+
+.mt-left-nav__section--apps {
+  flex: 1;
+  gap: 6px;
+}
+
+.mt-left-nav__section--bottom { gap: 0; }
+.mt-left-nav__utility:disabled {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / .8);
+  cursor: default;
+}
+.mt-left-nav__utility svg { width: 20px; height: 20px; }
+
+.mt-left-nav__sep {
+  width: 100%;
+  height: 1px;
+  background: rgb(255 255 255 / .17);
+  margin-bottom: 12px;
+}
+
+.mt-left-nav__app-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--window-radius-control);
+  transition: background-color var(--window-motion-fast) var(--window-motion-ease), transform var(--window-motion-fast) var(--window-motion-ease);
+  flex-shrink: 0;
+}
+
+.mt-left-nav__app-btn--active {
+  /* Keep the active window discernible without competing with the App icon. */
+  background: color-mix(in srgb, var(--window-accent) 8%, transparent);
+}
+
+.mt-left-nav__app-btn--active::before {
+  position: absolute;
+  inset: 3px auto 3px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: #368bff;
+  content: '';
+}
+
+.mt-left-nav__app-btn img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+/* ===== Desktop Grid ===== */
+.mt-main {
+  position: absolute;
+  top: 20px;
+  left: 92px;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1;
+  overflow-y: auto;
+  padding: 18px 8px;
+  scrollbar-width: none;
+}
+
+.mt-main::-webkit-scrollbar { display: none; }
+
+.icon-grid {
+  display: grid;
+  height: 100%;
+  grid-template-rows: repeat(3, max-content);
+  grid-auto-columns: 92px;
+  grid-auto-flow: column;
+  gap: 34px;
+  align-content: start;
+  justify-content: start;
+}
+
+.app-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 92px;
+  padding: var(--window-space-1);
+  border: 0;
+  border-radius: var(--window-radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  /* Paint containment clips CJK glyph descenders at browser zoom levels. */
+  contain: layout;
+  user-select: none;
+}
+
+.app-icon:focus-visible {
+  outline: 3px solid var(--window-focus-ring);
+  outline-offset: 2px;
+}
+
+.app-icon-img {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  margin-bottom: var(--window-space-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10%;
+  overflow: hidden;
+  flex: 0 0 52px;
+}
+
+.app-icon-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.app-icon-label {
+  display: -webkit-box;
+  min-height: 20px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / .65);
+  text-align: center;
+  /* Leave room for CJK glyph descenders when Chromium rasterizes at 200%. */
+  line-height: 20px;
+  word-break: break-word;
+}
+
+@media (max-height: 390px) { .icon-grid { grid-template-rows: repeat(2, max-content); } }
+@media (max-height: 240px) { .icon-grid { grid-template-rows: max-content; } }
+
+.sb-btn:disabled { cursor: default; }
+.sb-btn:disabled:hover { background: transparent; }
+@media (prefers-reduced-transparency: reduce) {
+  .mt-left-nav { background: var(--window-surface-raised-solid); backdrop-filter: none; }
+}

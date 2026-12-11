@@ -64,7 +64,11 @@ test("release metadata is tied to the published release and is stable when rebui
   const manifest = await readJson(join(copy.output, "manifest.json"));
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
-  assert.ok(manifest.host_permissions.includes("https://github.com/*"));
+  assert.equal(manifest.description, "AutoOAI 工作台");
+  assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory"]);
+  assert.deepEqual(manifest.host_permissions, ["https://github.com/*", "https://release-assets.githubusercontent.com/*"]);
+  assert.equal(manifest.optional_host_permissions, undefined);
+  assert.equal(manifest.web_accessible_resources, undefined);
 
   const rebuild = run(copy, args);
   assert.equal(rebuild.status, 0, rebuild.stderr);
@@ -76,7 +80,21 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["AutoOAI", archive]);
   const entries = unzipSync(await readFile(join(copy.root, "dist", archive)));
   assert.ok(entries["AutoOAI/manifest.json"]);
-  assert.ok(entries["AutoOAI/panel-entry.js"]);
+  const workspaceScripts = Object.entries(entries)
+    .filter(([path]) => path.endsWith(".js"))
+    .map(([, bytes]) => Buffer.from(bytes).toString("utf8"))
+    .join("\n");
+  assert.ok(workspaceScripts.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
+  assert.ok(workspaceScripts.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
+  assert.ok(!workspaceScripts.includes(copy.env.BUILD_SIGNING_PRIVATE_KEY_B64));
+  for (const file of ["workspace.html", "workspace.js", "workspace.css", "static/wallpaper.webp", "static/app/icons/default/files.png", "static/app/icons/default/download.png"]) {
+    assert.ok(entries[`AutoOAI/${file}`]);
+  }
+  assert.equal(entries["AutoOAI/archive-worker.js"], undefined);
+  assert.equal(entries["AutoOAI/startupAppearance.js"], undefined);
+  assert.equal(entries["AutoOAI/panel-entry.js"], undefined);
+  assert.equal(entries["AutoOAI/panel.html"], undefined);
+  assert.equal(entries["AutoOAI/overlay.js"], undefined);
   assert.ok(!Object.keys(entries).some(path => /\/(?:adapters|lib)\//.test(path)));
   assert.equal(entries["AutoOAI/README.md"], undefined);
   assert.equal(entries["AutoOAI/example.csv"], undefined);
@@ -90,6 +108,10 @@ test("development builds stay unsigned and draft, expired or mismatched releases
   const meta = await readJson(join(copy.output, "build-meta.json"));
   assert.equal(meta.signature, "");
   assert.equal(meta.schemaVersion, 3);
+  const scripts = await Promise.all((await readdir(copy.output))
+    .filter(file => file.endsWith(".js"))
+    .map(file => readFile(join(copy.output, file), "utf8")));
+  assert.ok(!scripts.join("\n").includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   for (const change of [{ draft: true }, { tag_name: "v999.0.0" }, { published_at: "2000-01-01T00:00:00.000Z" }]) {
     await copy.writeEvent({ action: "published", release: { ...base, ...change } });
     assert.equal(run(copy, ["scripts/build.mjs", "--release"]).status, 1);

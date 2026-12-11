@@ -12,7 +12,6 @@ const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json
 const { artifactName } = packageJson;
 const isRelease = process.argv.includes("--release");
 const releaseLengthMs = 30 * 24 * 60 * 60 * 1000;
-let buildSigningPublicKeyB64 = "";
 
 if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
   throw new Error("package.json artifactName must be a valid build directory name.");
@@ -35,6 +34,8 @@ const meta = {
 
 const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), "utf8"));
 manifest.version = packageJson.version;
+let buildSigningPublicKey = "";
+let coreRuntimePublicKey = "";
 if (isRelease) {
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
   if (GITHUB_EVENT_NAME !== "release" || !GITHUB_EVENT_PATH) {
@@ -64,9 +65,10 @@ if (isRelease) {
   const signedFields = { ...meta };
   delete signedFields.signature;
   meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(signedFields)), privateKey).toString("base64");
-  buildSigningPublicKeyB64 = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
   const runtimeKey = createPublicKey({ key: Buffer.from(CORE_RUNTIME_PUBLIC_KEY_B64, "base64"), format: "der", type: "spki" });
   if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
+  buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
+  coreRuntimePublicKey = runtimeKey.export({ format: "der", type: "spki" }).toString("base64");
 
   const chromePublicKey = createPublicKey({
     key: Buffer.from(CHROME_EXTENSION_PUBLIC_KEY_B64, "base64"),
@@ -91,31 +93,39 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
-const bundledDirectories = new Set(["adapters", "lib"]);
-const releaseExcludedFiles = new Set(["README.md", "example.csv"]);
-await cp(sourceDir, outputDir, {
-  recursive: true,
-  filter: path => {
-    const name = relative(sourceDir, path);
-    return !name.endsWith(".ts") && !bundledDirectories.has(name) && !(isRelease && releaseExcludedFiles.has(name));
+await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
+await cp(resolve(sourceDir, "auto-oai/public"), outputDir, {recursive: true});
+const commonBuildOptions = {
+  outdir: outputDir,
+  bundle: true,
+  platform: "browser",
+  target: "chrome120",
+  alias: {
+    "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
+  },
+};
+await build({
+  ...commonBuildOptions,
+  entryPoints: {background: resolve(sourceDir, "background.ts")},
+  format: "iife",
+});
+await build({
+  ...commonBuildOptions,
+  entryPoints: {
+    workspace: resolve(sourceDir, "auto-oai/src/shell/app/extensionPageBootstrap.ts"),
+  },
+  splitting: true,
+  format: "esm",
+  jsx: "automatic",
+  define: {
+    "process.env.NODE_ENV": JSON.stringify("production"),
+    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
+    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
   },
 });
 await build({
-  entryPoints: {
-    background: resolve(sourceDir, "background.ts"),
-    overlay: resolve(sourceDir, "overlay.ts"),
-    "panel-entry": resolve(sourceDir, "panel-entry.ts"),
-  },
-  outdir: outputDir,
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  target: "chrome120",
-  sourcemap: false,
-  define: {
-    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKeyB64),
-    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(process.env.CORE_RUNTIME_PUBLIC_KEY_B64 || ""),
-  },
+  ...commonBuildOptions,
+  entryPoints: { workspace: resolve(sourceDir, "auto-oai/src/shared/styles/globals.css") },
 });
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

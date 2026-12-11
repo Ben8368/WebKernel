@@ -24,7 +24,7 @@ async function openPanel(t, {status = 'uncertain', lockAvailable = true} = {}) {
       },
     }],
   });
-  const html = await readFile(new URL('../extension/panel.html', import.meta.url), 'utf8');
+  const html = await readFile(new URL('./fixtures/legacy-panel.html', import.meta.url), 'utf8');
   const dom = new JSDOM(html, {url: 'https://panel.example.test/', runScripts: 'outside-only'});
   const {window} = dom;
   t.after(() => window.close());

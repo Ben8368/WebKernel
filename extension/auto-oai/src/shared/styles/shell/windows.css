@@ -1,0 +1,176 @@
+/* ===== Windows ===== */
+.mt-windows {
+  position: fixed;
+  top: 20px;
+  left: 60px;
+  right: 20px;
+  bottom: 20px;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.mt-window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  contain: layout paint;
+  isolation: isolate;
+  background: var(--window-glass-window);
+  backdrop-filter: var(--window-glass-filter);
+  -webkit-backdrop-filter: var(--window-glass-filter);
+  border: 1px solid color-mix(in srgb, var(--window-text) 18%, transparent);
+  border-radius: var(--app-window-radius);
+  box-shadow: var(--window-shadow);
+  overflow: hidden;
+  pointer-events: auto;
+  min-width: var(--app-window-min-width);
+  min-height: var(--app-window-min-height);
+  transition: box-shadow var(--window-motion-normal) var(--window-motion-ease);
+}
+
+.mt-window--active {
+  border-color: color-mix(in srgb, var(--window-focus-ring) 28%, transparent);
+}
+
+.mt-window--maximized { border-radius: var(--app-window-radius); box-shadow: none; }
+
+/* One physical border owns the contour; reflection adds no second rim. */
+.mt-window::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  bottom: 0;
+  background: var(--window-glass-reflection);
+  content: '';
+  opacity: .84;
+  /* Prevent the title reflection from ending as a visible horizontal strip. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 58%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 58%);
+  pointer-events: none;
+}
+
+.mt-window-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: var(--app-window-header-height);
+  padding-left: var(--app-window-header-padding-x);
+  background: transparent;
+  color: var(--window-text);
+  cursor: default;
+  user-select: none;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--window-text) 13%, transparent);
+}
+
+.mt-window-header--pinned { background: var(--window-surface); }
+
+.mt-window-brand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--app-window-brand-gap);
+  color: var(--window-text);
+  font-size: var(--app-window-title-font-size);
+  font-weight: 800;
+}
+
+.mt-window-brand img {
+  width: var(--app-window-brand-icon-size);
+  height: var(--app-window-brand-icon-size);
+  flex: 0 0 auto;
+  border-radius: var(--app-window-brand-icon-radius);
+  object-fit: cover;
+}
+
+.mt-window-brand strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mt-window-controls {
+  display: flex;
+  align-self: stretch;
+  margin-left: auto;
+}
+
+.mt-window-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  border: none;
+  background: transparent;
+  color: var(--window-text);
+  cursor: pointer;
+  padding: 0;
+}
+
+.mt-window-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mt-window-btn:is(:hover, :active) {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.mt-window-btn--close:is(:hover, :active) {
+  background: #db382c;
+  color: #fff;
+}
+
+.mt-window-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* Continue the title bar's glass instead of placing a dark rectangle inside it. */
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--window-text);
+}
+
+.mt-window-body > * {
+  min-height: 0;
+}
+
+/* All registered Apps inherit one continuous canvas from the Window shell.
+ * App styles may use raised surfaces for controls and panels, never as a full
+ * viewport replacement for the shell material. */
+.mt-window-body > :not(.mt-app-loading) {
+  background: transparent;
+}
+
+/* Resize handles */
+.mt-resize-handle {
+  position: absolute;
+  z-index: 10;
+  width: 16px;
+  height: 16px;
+  user-select: none;
+}
+
+.mt-resize-nw { top: 0; left: 0; cursor: nwse-resize; }
+.mt-resize-ne { top: 0; right: 0; cursor: nesw-resize; }
+.mt-resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.mt-resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
+
+/* All App scroll containers share the same quiet translucent track and thumb. */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--window-scrollbar-track); }
+::-webkit-scrollbar-thumb { background: var(--window-scrollbar-thumb); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--window-scrollbar-thumb-hover); }

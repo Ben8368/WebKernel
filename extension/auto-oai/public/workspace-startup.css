@@ -1,0 +1,7 @@
+:root { color-scheme: dark; }
+
+html {
+  background: #222350 url('/static/wallpaper.webp') center / cover no-repeat;
+}
+
+html, body, #root { width: 100%; height: 100%; margin: 0; }

@@ -1,0 +1,25 @@
+.rp-error, .rp-empty { margin-top: 12px; color: var(--rp-muted); font-size: 12px; }
+.rp-error { color: #a41b34; }
+
+.rp-task-item { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rp-border); }
+.rp-task-head, .rp-task-main, .rp-task-progress-row { display: flex; align-items: center; gap: 8px; }
+.rp-task-head { justify-content: space-between; min-width: 0; }
+.rp-task-main { min-width: 0; }
+.rp-task-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.rp-task-status { flex-shrink: 0; font-size: 11px; }
+.rp-task-status--running { color: #09663f; }
+.rp-task-status--paused { color: #825000; }
+.rp-task-btn {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--rp-border);
+  border-radius: 6px;
+  background: transparent;
+  color: #a41b34;
+  font-size: 11px;
+}
+.rp-task-btn:hover { background: var(--rp-border); }
+.rp-progress-bar { flex: 1; height: 4px; background: var(--rp-border); border-radius: 2px; overflow: hidden; min-width: 40px; }
+.rp-progress-bar-fill { height: 100%; background: var(--rp-blue); border-radius: 2px; }
+.rp-progress-sizes { color: var(--rp-muted); font-size: 11px; }
