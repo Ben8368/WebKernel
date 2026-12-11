@@ -17,16 +17,23 @@ interface WindowProps {
 export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 0, y = 0,
   isMaximized, isMinimized, isActive, zIndex, appType, isLaunchPending = false, children, onClose, onMinimize, onMaximize, onFocus, onDrag, onResize }: WindowProps) {
   const root = useRef<HTMLDivElement>(null)
-  const [viewport, setViewport] = useState({ width: 960, height: 640 })
+  const [viewport, setViewport] = useState({ width: 960, height: 640, screen: { left: 0, right: 960 } })
+  const [hasMoved, setHasMoved] = useState(false)
   const drag = useRef<{ pointerId: number; x: number; y: number; bounds: WindowBounds; corner?: ResizeCorner } | null>(null)
-  const bounds = fitWindow({ width, height, x, y }, viewport)
+  const boundsViewport = hasMoved ? viewport : { width: viewport.width, height: viewport.height }
+  const bounds = fitWindow({ width, height, x, y }, boundsViewport)
   useLayoutEffect(() => {
     const parent = root.current?.parentElement
     if (!parent) return
-    const update = () => setViewport((previous) => {
-      const next = { width: parent.clientWidth, height: parent.clientHeight }
-      return previous.width === next.width && previous.height === next.height ? previous : next
-    })
+    const update = () => {
+      const width = parent.clientWidth
+      const height = parent.clientHeight
+      const left = -parent.getBoundingClientRect().left
+      const right = document.documentElement.clientWidth + left
+      setViewport(previous => previous.width === width && previous.height === height && previous.screen.left === left && previous.screen.right === right
+        ? previous
+        : { width, height, screen: { left, right } })
+    }
     const observer = new ResizeObserver(update)
     observer.observe(parent)
     update()
@@ -44,10 +51,11 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
     const dx = event.clientX - initial.x
     const dy = event.clientY - initial.y
     if (initial.corner) {
-      onResize(windowId, resizeFromCorner(initial.bounds, viewport, initial.corner, dx, dy))
+      onResize(windowId, resizeFromCorner(initial.bounds, boundsViewport, initial.corner, dx, dy))
       return
     }
     const next = fitWindow({ ...initial.bounds, x: initial.bounds.x + dx, y: initial.bounds.y + dy }, viewport)
+    setHasMoved(true)
     onDrag(windowId, next.x, next.y)
   }
   function finish(event: PointerEvent<HTMLDivElement>) {

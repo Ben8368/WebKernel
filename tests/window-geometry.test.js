@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resizeFromCorner } from '../extension/unas/src/shell/windows/windowGeometry.ts'
+import { fitWindow, resizeFromCorner } from '../extension/unas/src/shell/windows/windowGeometry.ts'
 
 const window = { x: 100, y: 90, width: 900, height: 600 }
 const viewport = { width: 1300, height: 800 }
+const dragViewport = { ...viewport, screen: { left: -72, right: 1320 } }
 
 test('resizing at each corner keeps the opposite corner anchored', () => {
   assert.deepEqual(resizeFromCorner(window, viewport, 'nw', 30, 20), { x: 130, y: 110, width: 870, height: 580 })
@@ -16,4 +17,17 @@ test('corner resizing respects minimum dimensions and available desktop space', 
   assert.deepEqual(resizeFromCorner(window, viewport, 'nw', 900, 600), { x: 240, y: 370, width: 760, height: 320 })
   assert.deepEqual(resizeFromCorner(window, viewport, 'se', 900, 600), { x: 100, y: 90, width: 1200, height: 710 })
   assert.deepEqual(resizeFromCorner(window, viewport, 'nw', -900, -600), { x: 0, y: 0, width: 1000, height: 690 })
+})
+
+test('dragging leaves at least one third visible at either screen edge', () => {
+  assert.deepEqual(fitWindow({ ...window, x: -1200, y: -100 }, dragViewport), { ...window, x: -672, y: 0 })
+  assert.deepEqual(fitWindow({ ...window, x: 1500, y: 250 }, dragViewport), { ...window, x: 1020, y: 200 })
+  assert.deepEqual(fitWindow({ ...window, x: -100 }, dragViewport), { ...window, x: -100 })
+})
+
+test('resizing a partly offscreen window preserves its anchored edge and keeps it reachable', () => {
+  const left = { ...window, x: -622 }
+  const right = { ...window, x: 970 }
+  assert.deepEqual(resizeFromCorner(left, dragViewport, 'se', -300, 0), { ...left, width: 825 })
+  assert.deepEqual(resizeFromCorner(right, dragViewport, 'nw', 300, 0), { ...right, x: 1045, width: 825 })
 })
