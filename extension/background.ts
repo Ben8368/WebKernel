@@ -1,8 +1,12 @@
 const workspaceUrl = chrome.runtime.getURL('workspace.html')
-let openingTab: chrome.tabs.Tab | undefined
+let openingTabId: number | undefined
 
 function isWorkspaceUrl(url?: string) {
   return url?.split('#')[0] === workspaceUrl
+}
+
+function targetUrl(tab: chrome.tabs.Tab) {
+  return tab.pendingUrl ?? tab.url
 }
 
 async function openWorkspace() {
@@ -12,9 +16,19 @@ async function openWorkspace() {
     chrome.tabs.query({}),
   ])
   const context = contexts.find(item => item.frameId === 0 && isWorkspaceUrl(item.documentUrl))
-  const knownTab = tabs.find(tab => isWorkspaceUrl(tab.url) || isWorkspaceUrl(tab.pendingUrl))
-  const pendingTab = tabs.find(tab => tab.id === openingTab?.id && tab.status === 'loading')
-  const workspace = tabs.find(tab => tab.id === context?.tabId) ?? knownTab ?? pendingTab
+  const contextTab = context && tabs.find(tab => tab.id === context.tabId)
+  const contextUrl = contextTab && targetUrl(contextTab)
+  const knownTab = tabs.find(tab => isWorkspaceUrl(targetUrl(tab)))
+
+  // Only reuse an unidentifiable tab during its initial workspace load.
+  const initialTab = openingTabId === undefined ? undefined : tabs.find(tab => tab.id === openingTabId)
+  const initialUrl = initialTab && targetUrl(initialTab)
+  const isOpening = initialTab?.status === 'loading' && (!initialUrl || isWorkspaceUrl(initialUrl))
+  if (!isOpening) openingTabId = undefined
+
+  const workspace = contextTab && (!contextUrl || isWorkspaceUrl(contextUrl))
+    ? contextTab
+    : knownTab ?? (isOpening ? initialTab : undefined)
 
   if (workspace?.id !== undefined) {
     const active = await chrome.tabs.update(workspace.id, { active: true }).catch(async error => {
@@ -27,8 +41,19 @@ async function openWorkspace() {
     }
   }
 
-  openingTab = await chrome.tabs.create({ url: workspaceUrl })
+  const created = await chrome.tabs.create({ url: workspaceUrl })
+  openingTabId = created.status === 'loading' ? created.id : undefined
 }
+
+chrome.tabs.onUpdated.addListener((tabId, { status, url }) => {
+  if (tabId === openingTabId && (status === 'complete' || (url && !isWorkspaceUrl(url)))) {
+    openingTabId = undefined
+  }
+})
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  if (tabId === openingTabId) openingTabId = undefined
+})
 
 chrome.action.onClicked.addListener(() => {
   navigator.locks.request('auto-oai-open-workspace', openWorkspace)

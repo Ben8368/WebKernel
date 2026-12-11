@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/auto-oai/src/platform/browser/browserDownloads.ts'
+import { healthScore, healthStatus } from '../extension/auto-oai/src/shell/right-panel/utils.ts'
 
-test('the toolbar reuses the workspace tab with private tab metadata', async t => {
+test('the toolbar reuses the workspace during startup and after load, but not subsequent navigations', async t => {
   const workspaceUrl = 'chrome-extension://autooai/workspace.html'
   const tabs = [{ id: 1, windowId: 1, status: 'complete' }]
   const focused = []
   let context
   let click
+  let tabUpdated
   let lock = Promise.resolve()
   Object.defineProperty(navigator, 'locks', {
     configurable: true,
@@ -27,6 +29,8 @@ test('the toolbar reuses the workspace tab with private tab metadata', async t =
       getContexts: async () => context ? [context] : [],
     },
     tabs: {
+      onUpdated: { addListener: listener => { tabUpdated = listener } },
+      onRemoved: { addListener: () => {} },
       query: async () => tabs,
       create: async ({ url }) => {
         assert.equal(url, workspaceUrl)
@@ -51,12 +55,42 @@ test('the toolbar reuses the workspace tab with private tab metadata', async t =
   assert.equal(tabs.length, 2)
   assert.deepEqual(focused, [2])
 
-  tabs[1].status = 'complete'
-  context = { tabId: 2, frameId: 0, documentUrl: workspaceUrl }
+  // The first load finished, then the user navigated away to a site with hidden URLs.
+  tabUpdated(2, { status: 'complete' })
   click()
   await lock
-  assert.equal(tabs.length, 2)
-  assert.deepEqual(focused, [2, 2])
+  assert.equal(tabs.length, 3)
+  assert.deepEqual(focused, [2])
+
+  tabs[2].status = 'complete'
+  context = { tabId: 3, frameId: 0, documentUrl: workspaceUrl }
+  click()
+  await lock
+  assert.equal(tabs.length, 3)
+  assert.deepEqual(focused, [2, 3])
+
+  // The old workspace context and committed URL can both still be present during navigation.
+  tabs[2].url = workspaceUrl
+  tabs[2].pendingUrl = 'https://example.com/'
+  tabs[2].status = 'loading'
+  click()
+  await lock
+  assert.equal(tabs.length, 4)
+  assert.deepEqual(focused, [2, 3])
+
+  tabUpdated(4, { url: 'https://example.com/' })
+  click()
+  await lock
+  assert.equal(tabs.length, 5)
+  assert.deepEqual(focused, [2, 3])
+})
+
+test('resource status reports missing samples without changing the score categories', () => {
+  assert.equal(healthStatus(healthScore(undefined, 40)), '暂无数据')
+  assert.equal(healthStatus(healthScore(30, undefined)), '暂无数据')
+  assert.equal(healthStatus(healthScore(10, 20)), '资源充足')
+  assert.equal(healthStatus(healthScore(30, 40)), '资源可用')
+  assert.equal(healthStatus(healthScore(90, 80)), '资源紧张')
 })
 
 test('Chrome downloads reject unsupported URLs and expose or cancel only owned transfers', async t => {

@@ -79,7 +79,7 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
         style={titleOffset > 0 ? { top: titleOffset } : undefined}
         onPointerDown={(event) => start(event)} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
         onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest('button')) onMaximize(windowId) }}>
-        <div className="mt-window-brand"><img src={getRegisteredApp(appType).icon} alt="" /><strong>{title}</strong></div>
+        <div className="mt-window-brand"><img src={getRegisteredApp(appType).icon} alt="" draggable={false} /><strong>{title}</strong></div>
         <div className="mt-window-controls">
           <button type="button" className="mt-window-btn" aria-label={`最小化${title}`} title="最小化" onClick={() => onMinimize(windowId)}><WindowControlIcon kind="minimize" /></button>
           <button type="button" className="mt-window-btn" aria-label={`${isMaximized ? '还原' : '最大化'}${title}`} title={isMaximized ? '还原' : '最大化'} onClick={() => onMaximize(windowId)}><WindowControlIcon kind={isMaximized ? 'restore' : 'maximize'} /></button>

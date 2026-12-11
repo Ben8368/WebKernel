@@ -8,7 +8,7 @@ export function healthScore(cpuPercent?: number, memoryPercent?: number) {
 }
 
 export function healthStatus(score?: number) {
-  if (typeof score !== 'number') return '未支持'
+  if (score === undefined || !Number.isFinite(score)) return '暂无数据'
   if (score >= 80) return '资源充足'
   if (score >= 60) return '资源可用'
   return '资源紧张'

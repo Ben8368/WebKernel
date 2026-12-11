@@ -4,7 +4,7 @@ button, textarea { font: inherit; min-height: 36px; }
 button:not(:disabled) { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--window-focus-ring) !important; outline-offset: 2px; }
-.mt-window:focus-visible { outline: none !important; }
+.mt-window:focus-visible { outline-offset: -3px; }
 .mt-window-header, .mt-resize-handle { touch-action: none; }
 .mt-main, .mt-windows { top: var(--desktop-top); }
 .mt-windows { left: 72px; right: 20px; bottom: 16px; }
