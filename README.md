@@ -1,6 +1,6 @@
 # AutoOAI
 
-AutoOAI 是 Chrome MV3 独立工作台，提供桌面、Dock、应用窗口和运行状态面板。
+AutoOAI 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗口和运行状态面板。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下手动加载。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
@@ -8,7 +8,9 @@ AutoOAI 是 Chrome MV3 独立工作台，提供桌面、Dock、应用窗口和�
 
 工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 AutoOAI 发起的 Chrome 下载。
 
-「设置工作区」「下载」和「应用中心」当前为静态界面。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。地点核验流程待接入工作台。
+「文件管理」「下载」和「应用中心」共用 `DesktopWindow` 的白色窗口模板。应用中心从 Core 读取签名目录，支持安装、更新、启用、停用和卸载。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。
+
+地点核验已从工作台和应用中心移除，原有任务数据和后台兼容逻辑保留。
 
 ## 安装
 
@@ -19,7 +21,8 @@ AutoOAI 是 Chrome MV3 独立工作台，提供桌面、Dock、应用窗口和�
 
 ## 使用
 
-- 从桌面图标打开「设置工作区」「下载」和「应用中心」，使用 Dock 切换已打开的窗口。
+- 从桌面图标打开「文件管理」「下载」和「应用中心」，使用 Dock 切换已打开的窗口。图标按可用高度从上到下排列，每列排满后换到右侧下一列。
+- 从应用中心安装「沙箱样例」，授权读取合成测试数据后点击「运行」。独立更新在同一工作台内进行，已安装版本和授权保存在本机。
 - 点击桌面右上角的状态条可展开系统指标和任务中心。
 - 状态条展开时，「核心」以绿色表示就绪，以红色表示不可用。将鼠标停在图标上可查看检查结果。
 
@@ -30,6 +33,8 @@ MV3 仓库需要以下 Actions 配置：
 - `release` Environment 的 Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 用于签署扩展发布凭证，值为 RSA 私钥 PEM 的 Base64 编码。
 - Variable `CHROME_EXTENSION_PUBLIC_KEY_B64`：用于固定 Chrome 扩展 ID 的 RSA SPKI DER 公钥，做 Base64，跨版本复用。
 - Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 Core 仓库 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。发布脚本继续校验此公钥格式。
+- Variable `CORE_APP_PUBLIC_KEY_B64`：Core 应用签名专用的 RSA SPKI DER 公钥，做 Base64。配置后应用中心可以读取正式签名目录。开发构建也可使用该公钥验证测试目录。
+- Variable `CORE_APP_ROTATION_PUBLIC_KEY_B64`：计划轮换期间的第二个应用签名公钥，格式相同。过渡构建可验证两把公钥签发的目录和包，旧包迁移完成后发布仅信任新公钥的构建。
 
 发布步骤：
 
@@ -59,3 +64,7 @@ npm run build
 $env:CORE_WORKSPACE = '..\oai-ads-workflow-core'
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
+
+应用中心的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。`CORE_WORKSPACE` 默认指向相邻的 Core 工作区。
+
+地点核验后台兼容性的 Chromium 回归使用相同环境。先在 Core 运行 `cargo build --locked --release --target wasm32-unknown-unknown`，再在 MV3 运行 `node --test tests/location-app-browser.mjs`。测试确认该应用从桌面和应用中心移除，并通过测试夹具核对独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。

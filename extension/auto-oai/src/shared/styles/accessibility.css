@@ -21,6 +21,7 @@ button:disabled { cursor: not-allowed; }
 @media (forced-colors: active) {
   .mt-desktop { background: Canvas; }
   .mt-window, .mt-right-panel, .rp-card, .rp-panel-toggle, .mt-left-nav { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .mt-window--active { border-color: Highlight; }
   .mt-right-panel { --rp-text: CanvasText; --rp-muted: CanvasText; --rp-border: CanvasText; --rp-blue: Highlight; }
   .rp-gauge-track { stroke: GrayText; }
   .mt-window-btn:is(:hover, :active) { forced-color-adjust: none; background: Highlight; color: HighlightText; }

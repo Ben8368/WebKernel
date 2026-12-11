@@ -1,0 +1,36 @@
+export const browserTabs = {
+  open: (options: chrome.tabs.CreateProperties) => chrome.tabs.create(options),
+  get: (id: number) => chrome.tabs.get(id),
+  close: (id: number) => chrome.tabs.remove(id),
+};
+
+export const browserPermissions = {
+  hasOrigins: (origins: string[]) => chrome.permissions.contains({ origins }),
+  requestOrigins: (origins: string[]) => chrome.permissions.request({ origins }),
+};
+
+export async function executeTopFrame<Args extends unknown[], T>(
+  target: Pick<chrome.scripting.InjectionTarget, 'tabId' | 'documentIds'>,
+  world: `${chrome.scripting.ExecutionWorld}`,
+  func: (...args: Args) => T,
+  args: Args,
+) {
+  const [execution] = await chrome.scripting.executeScript({ target, world, func, args });
+  if (execution?.result === undefined || execution.frameId !== 0) throw new Error('网页未返回数据，请检查任务标签页。');
+  return execution;
+}
+
+export const browserSystem = {
+  async readCpu() { return chrome.system?.cpu?.getInfo(); },
+  async readMemory() { return chrome.system?.memory?.getInfo(); },
+};
+
+export function browserFeatures(api: typeof chrome = chrome) {
+  return {
+    tabs: typeof api.tabs?.get === 'function' && typeof api.tabs?.create === 'function',
+    scripting: typeof api.scripting?.executeScript === 'function',
+    hostPermissions: typeof api.permissions?.contains === 'function',
+    cpu: typeof api.system?.cpu?.getInfo === 'function',
+    memory: typeof api.system?.memory?.getInfo === 'function',
+  };
+}

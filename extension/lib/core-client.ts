@@ -7,7 +7,9 @@ const repository = 'Ben8368/oai-ads-workflow-core';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const decodeBase64 = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0));
-let runtimeCache: { exports: any; wasmHash: string; coreVersion: string } | undefined;
+export type CoreIdentity = { wasmHash: string; coreVersion: string };
+type CoreRuntime = CoreIdentity & { exports: any };
+let runtimeCache: CoreRuntime | undefined;
 
 export function isRuntimeAssetSource(source: string): boolean {
   try {
@@ -19,7 +21,7 @@ export function isRuntimeAssetSource(source: string): boolean {
   }
 }
 
-async function readLimited(response: Response, limit: number, message: string): Promise<ArrayBuffer> {
+export async function readLimited(response: Response, limit: number, message: string): Promise<ArrayBuffer> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > limit) throw new Error(message);
   if (!response.body) throw new Error(message);
@@ -62,8 +64,8 @@ function validateManifest(manifest: any, tagName: string): boolean {
   return true;
 }
 
-async function instantiateCore(coreVersion: string): Promise<any> {
-  if (runtimeCache?.coreVersion === coreVersion) return runtimeCache.exports;
+async function instantiateCore(coreVersion: string): Promise<CoreRuntime> {
+  if (runtimeCache?.coreVersion === coreVersion) return runtimeCache;
   const tagName = `v${coreVersion}`;
   const manifestUrl = `https://github.com/${repository}/releases/download/${tagName}/runtime-manifest.json`;
   const manifestResponse = await fetch(manifestUrl, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(12000) });
@@ -80,8 +82,8 @@ async function instantiateCore(coreVersion: string): Promise<any> {
   if (typeof manifest.minimumExtensionVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.minimumExtensionVersion)) throw new Error('Core 最低扩展版本字段无效。');
   if (compareVersions(chrome.runtime.getManifest().version, manifest.minimumExtensionVersion) < 0) throw new Error('Core 要求更新版本的扩展。');
   if (runtimeCache?.wasmHash === manifest.wasm.sha256) {
-    runtimeCache.coreVersion = manifest.coreVersion;
-    return runtimeCache.exports;
+    runtimeCache = { ...runtimeCache, coreVersion: manifest.coreVersion };
+    return runtimeCache;
   }
   const wasmResponse = await fetch(manifest.wasm.url, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
   if (!wasmResponse.ok) throw new Error(`Core Wasm 下载失败 (HTTP ${wasmResponse.status})。`);
@@ -97,7 +99,7 @@ async function instantiateCore(coreVersion: string): Promise<any> {
     throw new Error('Core Wasm ABI 不兼容，请更新扩展。');
   }
   runtimeCache = { exports, wasmHash: manifest.wasm.sha256, coreVersion: manifest.coreVersion };
-  return exports;
+  return runtimeCache;
 }
 
 function callCore(exports: any, request: Record<string, unknown>): any {
@@ -113,7 +115,7 @@ function callCore(exports: any, request: Record<string, unknown>): any {
   return JSON.parse(output);
 }
 
-async function checkedExports(): Promise<any> {
+async function checkedRuntime(expected?: CoreIdentity): Promise<CoreRuntime> {
   const config = await loadCoreConfig();
   const meta = await getReleaseMetadata();
   const registered = config.releaseWindows[meta.version];
@@ -121,24 +123,27 @@ async function checkedExports(): Promise<any> {
     throw new Error('此扩展版本尚未登记或签名租期与 Core 配置不符。');
   }
   if (config.revokedBuildIds.includes(meta.buildId)) throw new Error('此扩展发布的授权已撤销。');
-  const exports = await instantiateCore(config.latestCoreVersion);
-  if (!runtimeCache || compareVersions(runtimeCache.coreVersion, config.minimumCoreVersion) < 0) throw new Error('Core 版本已过旧，请重新加载扩展后重试。');
-  return exports;
+  const version = expected?.coreVersion ?? config.latestCoreVersion;
+  if (compareVersions(version, config.minimumCoreVersion) < 0) throw new Error('Core 版本已过旧，请重新加载扩展后重试。');
+  const runtime = await instantiateCore(version);
+  if (expected && runtime.wasmHash !== expected.wasmHash) throw new Error('任务记录的 Core 摘要与发布资产不一致。');
+  return runtime;
 }
 
-export async function assertCoreReady(): Promise<void> {
-  const exports = await checkedExports();
+export async function assertCoreReady(expected?: CoreIdentity): Promise<CoreIdentity> {
+  const { exports, coreVersion, wasmHash } = await checkedRuntime(expected);
   const result = callCore(exports, { op: 'version' });
-  if (result?.abiVersion !== 1 || result?.coreVersion !== runtimeCache?.coreVersion) throw new Error('Core Wasm 版本或 ABI 自检失败。');
+  if (result?.abiVersion !== 1 || result?.coreVersion !== coreVersion) throw new Error('Core Wasm 版本或 ABI 自检失败。');
+  return { coreVersion, wasmHash };
 }
 
-export async function getCorePrompt(place: string, token: string): Promise<string> {
-  const result = callCore(await checkedExports(), { op: 'prompt', place, token });
+export async function getCorePrompt(place: string, token: string, expected?: CoreIdentity): Promise<string> {
+  const result = callCore((await checkedRuntime(expected)).exports, { op: 'prompt', place, token });
   if (typeof result?.prompt !== 'string' || !result.prompt) throw new Error('Core 没有生成有效提示词。');
   return result.prompt;
 }
 
-export async function parseCoreReply(text: string, token: string): Promise<any[] | null> {
-  const result = callCore(await checkedExports(), { op: 'parse', text, token });
+export async function parseCoreReply(text: string, token: string, expected?: CoreIdentity): Promise<any[] | null> {
+  const result = callCore((await checkedRuntime(expected)).exports, { op: 'parse', text, token });
   return Array.isArray(result) ? result : null;
 }

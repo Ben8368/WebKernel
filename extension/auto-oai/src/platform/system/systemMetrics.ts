@@ -1,3 +1,5 @@
+import { browserSystem } from '../../../../hal/browser'
+
 type CpuCounters = { total: number; idle: number }
 let previousCpu: CpuCounters | undefined
 
@@ -42,8 +44,8 @@ export async function readSystemDetails() {
 
 export async function readBrowserSystemMetrics(signal: AbortSignal) {
   const [cpu, memory] = await Promise.all([
-    chrome.system.cpu.getInfo().catch(() => undefined),
-    chrome.system.memory.getInfo().catch(() => undefined),
+    browserSystem.readCpu().catch(() => undefined),
+    browserSystem.readMemory().catch(() => undefined),
   ])
   signal.throwIfAborted()
 

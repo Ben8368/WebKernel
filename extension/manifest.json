@@ -5,10 +5,13 @@
   "description": "AutoOAI 工作台",
   "minimum_chrome_version": "120",
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none';"
   },
-  "permissions": ["downloads", "system.cpu", "system.memory"],
-  "host_permissions": ["https://github.com/*", "https://release-assets.githubusercontent.com/*"],
+  "sandbox": {"pages": ["app-sandbox.html"]},
+  "permissions": ["downloads", "system.cpu", "system.memory", "alarms", "storage", "scripting"],
+  "host_permissions": ["https://github.com/*", "https://release-assets.githubusercontent.com/*", "https://raw.githubusercontent.com/*"],
+  "optional_host_permissions": ["https://www.xiaohongshu.com/*", "https://*.xiaohongshu.com/*", "https://*.xhscdn.com/*", "https://www.doubao.com/*"],
   "background": {"service_worker": "background.js"},
   "action": {
     "default_title": "打开 AutoOAI",

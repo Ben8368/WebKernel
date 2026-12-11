@@ -10,15 +10,16 @@
 }
 
 .mt-window {
+  --window-text: #111;
+  --window-surface: #fff;
+  --window-focus-ring: #245ebe;
   position: absolute;
   display: flex;
   flex-direction: column;
   contain: layout paint;
   isolation: isolate;
-  background: var(--window-glass-window);
-  backdrop-filter: var(--window-glass-filter);
-  -webkit-backdrop-filter: var(--window-glass-filter);
-  border: 1px solid color-mix(in srgb, var(--window-text) 18%, transparent);
+  background: var(--window-surface);
+  color-scheme: light;
   border-radius: var(--app-window-radius);
   box-shadow: var(--window-shadow);
   overflow: hidden;
@@ -28,28 +29,7 @@
   transition: box-shadow var(--window-motion-normal) var(--window-motion-ease);
 }
 
-.mt-window--active {
-  border-color: color-mix(in srgb, var(--window-focus-ring) 28%, transparent);
-}
-
 .mt-window--maximized { border-radius: var(--app-window-radius); box-shadow: none; }
-
-/* One physical border owns the contour; reflection adds no second rim. */
-.mt-window::after {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  z-index: 0;
-  bottom: 0;
-  background: var(--window-glass-reflection);
-  content: '';
-  opacity: .84;
-  /* Prevent the title reflection from ending as a visible horizontal strip. */
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 58%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 58%);
-  pointer-events: none;
-}
 
 .mt-window-header {
   position: relative;
@@ -63,7 +43,6 @@
   cursor: default;
   user-select: none;
   flex-shrink: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--window-text) 13%, transparent);
 }
 
 .mt-window-header--pinned { background: var(--window-surface); }
@@ -130,12 +109,12 @@
 }
 
 .mt-window-body {
+  container-type: inline-size;
   position: relative;
   z-index: 1;
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  /* Continue the title bar's glass instead of placing a dark rectangle inside it. */
   margin: 0;
   border: 0;
   border-radius: 0;

@@ -36,8 +36,39 @@ const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), 
 manifest.version = packageJson.version;
 let buildSigningPublicKey = "";
 let coreRuntimePublicKey = "";
+function readRsaSpki(name, value) {
+  const key = createPublicKey({ key: Buffer.from(value, "base64"), format: "der", type: "spki" });
+  if (key.asymmetricKeyType !== "rsa") throw new Error(`${name} must contain an RSA SPKI public key.`);
+  return key.export({ format: "der", type: "spki" });
+}
+function readDistributionPublicKey(name) {
+  const value = process.env[name] ?? "";
+  if (value && readRsaSpki(name, value).toString("base64") !== value) {
+    throw new Error(`${name} must contain a canonical RSA SPKI public key.`);
+  }
+  return value;
+}
+const coreAppPublicKey = readDistributionPublicKey("CORE_APP_PUBLIC_KEY_B64");
+const coreAppRotationPublicKey = readDistributionPublicKey("CORE_APP_ROTATION_PUBLIC_KEY_B64");
+if (coreAppRotationPublicKey && (!coreAppPublicKey || coreAppRotationPublicKey === coreAppPublicKey)) {
+  throw new Error("App key rotation requires two distinct RSA app signing keys.");
+}
+const coreDriverPublicKey = readDistributionPublicKey("CORE_DRIVER_PUBLIC_KEY_B64");
+const runtimeKeyName = "CORE_RUNTIME_PUBLIC_KEY_B64";
+const chromeKeyName = "CHROME_EXTENSION_PUBLIC_KEY_B64";
+const runtimeDer = process.env[runtimeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey)
+  ? readRsaSpki(runtimeKeyName, process.env[runtimeKeyName]) : undefined;
+const chromeDer = process.env[chromeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey)
+  ? readRsaSpki(chromeKeyName, process.env[chromeKeyName]) : undefined;
+const distributionPeers = [runtimeDer?.toString("base64"), chromeDer?.toString("base64")];
+if (coreDriverPublicKey && [coreAppPublicKey, coreAppRotationPublicKey, ...distributionPeers].includes(coreDriverPublicKey)) {
+  throw new Error("The driver key must be separate from the other signing keys.");
+}
+if (coreAppRotationPublicKey && distributionPeers.includes(coreAppRotationPublicKey)) {
+  throw new Error("The app rotation key must be separate from the other signing keys.");
+}
 if (isRelease) {
-  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
+  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64 } = process.env;
   if (GITHUB_EVENT_NAME !== "release" || !GITHUB_EVENT_PATH) {
     throw new Error("Release packaging requires the GitHub release.published event.");
   }
@@ -52,7 +83,7 @@ if (isRelease) {
   const expiresAt = releasedAt + releaseLengthMs;
   const now = Date.now();
   if (releasedAt > now || now >= expiresAt) throw new Error("GitHub Release is outside its 30-day lease.");
-  if (!BUILD_SIGNING_PRIVATE_KEY_B64 || !CORE_RUNTIME_PUBLIC_KEY_B64 || !CHROME_EXTENSION_PUBLIC_KEY_B64) {
+  if (!BUILD_SIGNING_PRIVATE_KEY_B64 || !runtimeDer || !chromeDer) {
     throw new Error("Release packaging requires the signing, Core runtime and Chrome extension public keys.");
   }
   meta.buildId = `github-release-${release.id}`;
@@ -65,20 +96,17 @@ if (isRelease) {
   const signedFields = { ...meta };
   delete signedFields.signature;
   meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(signedFields)), privateKey).toString("base64");
-  const runtimeKey = createPublicKey({ key: Buffer.from(CORE_RUNTIME_PUBLIC_KEY_B64, "base64"), format: "der", type: "spki" });
-  if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
   buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
-  coreRuntimePublicKey = runtimeKey.export({ format: "der", type: "spki" }).toString("base64");
+  coreRuntimePublicKey = runtimeDer.toString("base64");
+  if (coreAppRotationPublicKey && buildSigningPublicKey === coreAppRotationPublicKey) {
+    throw new Error("The app rotation key must be separate from the other signing keys.");
+  }
+  if (coreDriverPublicKey && buildSigningPublicKey === coreDriverPublicKey) {
+    throw new Error("The driver key must be separate from the other signing keys.");
+  }
 
-  const chromePublicKey = createPublicKey({
-    key: Buffer.from(CHROME_EXTENSION_PUBLIC_KEY_B64, "base64"),
-    format: "der",
-    type: "spki",
-  });
-  if (chromePublicKey.asymmetricKeyType !== "rsa") throw new Error("CHROME_EXTENSION_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
-  const publicKeyDer = chromePublicKey.export({ format: "der", type: "spki" });
-  manifest.key = publicKeyDer.toString("base64");
-  const extensionId = createHash("sha256").update(publicKeyDer).digest("hex").slice(0, 32)
+  manifest.key = chromeDer.toString("base64");
+  const extensionId = createHash("sha256").update(chromeDer).digest("hex").slice(0, 32)
     .replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + Number.parseInt(digit, 16)));
   console.log(`Extension origin: chrome-extension://${extensionId}`);
 } else {
@@ -104,10 +132,21 @@ const commonBuildOptions = {
     "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
   },
 };
+const signingDefines = {
+  __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
+  __CORE_APP_ROTATION_PUBLIC_KEY_B64__: JSON.stringify(coreAppRotationPublicKey),
+  __CORE_DRIVER_PUBLIC_KEY_B64__: JSON.stringify(coreDriverPublicKey),
+  __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
+  __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+};
 await build({
   ...commonBuildOptions,
-  entryPoints: {background: resolve(sourceDir, "background.ts")},
+  entryPoints: {
+    background: resolve(sourceDir, "background-entry.ts"),
+    "app-sandbox": resolve(sourceDir, "app-catalog/sandbox-page.ts"),
+  },
   format: "iife",
+  define: signingDefines,
 });
 await build({
   ...commonBuildOptions,
@@ -119,8 +158,7 @@ await build({
   jsx: "automatic",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
-    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+    ...signingDefines,
   },
 });
 await build({

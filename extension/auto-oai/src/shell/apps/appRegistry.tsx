@@ -3,7 +3,7 @@ import { lazy } from 'react'
 export const appRegistry = [
   {
     id: 'workspace-settings',
-    title: '设置工作区',
+    title: '文件管理',
     icon: '/static/app/icons/default/files.png',
     component: lazy(() => import('auto-oai-src/features/workspace-settings/WorkspaceSettingsApp')),
   },

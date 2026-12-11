@@ -1,6 +1,7 @@
 // The entire function is serialized by chrome.scripting.executeScript.
 export async function doubaoPage(action:string, config:any, payload:any={}) {
   if(location.hostname!=='www.doubao.com'||!location.pathname.startsWith('/chat'))return {error:'豆包未进入聊天页面'};
+  if(payload.expectedPath&&location.pathname!==payload.expectedPath)return {error:'豆包会话已切换'};
   const visible=e=>!!(e&&e.getBoundingClientRect().width&&e.getBoundingClientRect().height&&getComputedStyle(e).visibility!=='hidden');
   const all=(root,sel)=>[...root.querySelectorAll(sel)];
   const first=(root,sel)=>all(root,sel).find(visible);
@@ -39,6 +40,7 @@ export async function doubaoPage(action:string, config:any, payload:any={}) {
     const findInput=()=>{const candidates=all(document,'input[type="file"]').filter(e=>!e.disabled&&(!e.accept||/image|\*/i.test(e.accept)));return candidates.find(e=>e.multiple&&root.contains(e))||candidates.find(e=>e.multiple);};
     let input=findInput();
     if(!input){const attach=all(root,'button,[role="button"]').find(e=>visible(e)&&/上传附件|添加附件|上传图片|添加图片|attach file|upload image/i.test(label(e)));if(attach){attach.click();await new Promise(r=>setTimeout(r,500));input=findInput();}}
+    if(payload.expectedPath&&(location.pathname!==payload.expectedPath||current().trim()||count()))return {error:'豆包会话或草稿已变更，未上传'};
     if(!input)return {error:'未发现支持多图的上传控件；请检查豆包当前网页版本（可先展开附件菜单）'};
     const transfer=new DataTransfer();
     for(const item of payload.files){const decoded=atob(item.base64),bytes=new Uint8Array(decoded.length);for(let i=0;i<decoded.length;i++)bytes[i]=decoded.charCodeAt(i);transfer.items.add(new File([bytes],item.name,{type:item.type}));}
@@ -55,6 +57,7 @@ export async function doubaoPage(action:string, config:any, payload:any={}) {
   }
   if(action==='send'){
     if(count()!==5||busy()||!enabled()||!current().includes(payload.token))return {error:'发送前检查未通过，未点击发送'};
+    if(payload.prompt&&current().trim()!==payload.prompt.trim())return {error:'豆包草稿与核验提示词不一致，未点击发送'};
     if(!send||!root.contains(send))return {error:'发送按钮未确认'};
     send.click();return {clicked:true};
   }

@@ -1,27 +1,17 @@
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) {
-  --window-text: #111;
-  --window-text-muted: #363636;
-  --window-surface: #f1f1f1;
-  --window-surface-control: #e4e4e4;
-  --window-focus-ring: #245ebe;
-  --app-window-header-height: 44px;
-  --app-window-header-padding-x: 14px;
-  --app-window-brand-gap: 8px;
-  --app-window-brand-icon-size: 24px;
-  --app-window-radius: 16px;
-  background: var(--window-surface);
-  border: 0;
-  backdrop-filter: none;
-  color-scheme: light;
-}
-
-.mt-window[data-app-id='app-center'] {
-  --window-surface: #ebedf0;
-}
-
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center'])::after { display: none; }
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) .mt-window-header { border: 0; }
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) .mt-window-body { container-type: inline-size; }
+.signed-app-center .app-preview-nav-item { width: 100%; border: 0; background: transparent; text-align: left; color: inherit; }
+.signed-app-center .app-preview-nav-item[aria-current] { background: #fff; color: var(--app-preview-blue); }
+.signed-app-center .app-preview-content { padding: 18px; gap: 12px; overflow: auto; }
+.signed-app-toolbar, .signed-app-card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.signed-app-list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.signed-app-card, .signed-app-consent, .signed-app-result { padding: 12px; border: 1px solid #d8e1ef; border-radius: 8px; }
+.signed-app-card p, .signed-app-consent p { margin: 6px 0 10px; overflow-wrap: anywhere; }
+.signed-app-card-header span { color: #4d5b70; }
+.signed-app-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.signed-app-consent { background: #f0f6ff; }
+.signed-app-result ul { margin: 6px 0 0; padding-left: 18px; }
+.signed-app-error { color: #a32324; }
+.signed-app-feedback { color: #394b63; }
+.signed-app-center .app-tool-button:disabled { opacity: .5; }
 
 .app-preview {
   --app-preview-blue: #1762d4;
@@ -39,6 +29,8 @@
   flex-direction: column;
   min-height: 0;
 }
+
+.app-preview-side { background: #f1f1f1; border-radius: 0 12px 12px 0; }
 
 .app-preview-nav {
   flex: 1;
@@ -253,6 +245,5 @@
 }
 
 @media (forced-colors: active) {
-  .mt-window.mt-window--active:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) { border: 1px solid Highlight; }
   .app-preview-nav-item[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
