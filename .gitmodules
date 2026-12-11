@@ -1,0 +1,3 @@
+[submodule "WebOS"]
+	path = vendor/WebOS
+	url = https://github.com/Ben8368/WebOS.git

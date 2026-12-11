@@ -247,3 +247,22 @@
 @media (forced-colors: active) {
   .app-preview-nav-item[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
+
+.signed-app-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auto-oai-app {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 20px;
+}
+
+.auto-oai-app form,
+.auto-oai-app form label {
+  display: grid;
+  gap: 8px;
+}

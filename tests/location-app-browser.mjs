@@ -11,11 +11,11 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const repo = 'https://github.com/Ben8368/oai-ads-workflow-core/releases/download/';
-const branch = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/';
+const repo = 'https://github.com/Ben8368/WebOS/releases/download/';
+const branch = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/';
 const catalogUrl = branch + 'registry/catalog.json';
 const driversUrl = branch + 'registry/drivers.json';
-const wasmPath = 'target/wasm32-unknown-unknown/release/oai_ads_workflow_core.wasm';
+const wasmPath = 'target/wasm32-unknown-unknown/release/webos.wasm';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
 const unpack = bytes => JSON.parse(Buffer.from(JSON.parse(bytes).body, 'base64'));
@@ -149,7 +149,7 @@ test('Chromium updates a signed location app and restarts the old job with its o
     latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt }, revokedBuildIds: [],
   }));
 
-  for (const name of ['extension', 'scripts', 'package.json']) {
+  for (const name of ['extension', 'scripts', 'package.json', 'vendor/WebOS/apps']) {
     await cp(new URL('../' + name, import.meta.url), join(root, name), { recursive: true });
   }
   await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -252,13 +252,11 @@ taskServices.readChat = async (...args) => {
     return response.queue;
   }
   const readQueue = () => send({ type: 'read' });
-  async function assertLocationHidden() {
+  async function assertLocationInstalled() {
+    await page.locator('#desktop-location-check').waitFor();
     await page.locator('#desktop-app-center').click();
-    assert.equal(await page.locator('#desktop-location-check').count(), 0);
-    await page.locator('.signed-app-card').first().waitFor();
-    assert.equal(await page.locator('.signed-app-card').filter({ hasText: '地点核验' }).count(), 0);
     await page.getByRole('button', { name: '已安装', exact: true }).click();
-    await page.getByText('暂无已安装应用。', { exact: true }).waitFor();
+    await page.locator('.signed-app-card').filter({ hasText: 'AutoOAI' }).getByRole('button', { name: '打开' }).waitFor();
   }
   async function waitJob(place, matches) {
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -288,7 +286,7 @@ taskServices.readChat = async (...args) => {
   try {
     await page.waitForFunction(() => typeof window.installLocationFixture === 'function');
     await page.evaluate(() => window.installLocationFixture());
-    await assertLocationHidden();
+    await assertLocationInstalled();
     await page.evaluate(() => {
       window.taskEvents = 0;
       const port = chrome.runtime.connect({ name: 'workspace:location-check' });
@@ -328,7 +326,7 @@ taskServices.readChat = async (...args) => {
       release: await (await fetch(chrome.runtime.getURL('build-meta.json'))).json(),
     })), originalBuild);
 
-    await assertLocationHidden();
+    await assertLocationInstalled();
     await send({ type: 'recover', id: old.id });
     const recovered = await waitJob(oldPlace, job => job.status === 'done');
     assert.deepEqual(recovered.application, old.application);

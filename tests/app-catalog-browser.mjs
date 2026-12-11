@@ -9,8 +9,8 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const repo = 'https://github.com/Ben8368/oai-ads-workflow-core/releases/download/';
-const indexUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/registry/catalog.json';
+const repo = 'https://github.com/Ben8368/WebOS/releases/download/';
+const indexUrl = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/registry/catalog.json';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('Chromium installs, updates, stops, and uninstalls signed apps and refuses invalid input', { timeout: 100_000 }, async t => {
@@ -53,7 +53,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   invalidSignature.signature = (invalidSignature.signature.startsWith('A') ? 'B' : 'A') + invalidSignature.signature.slice(1);
   let index = Buffer.from(JSON.stringify(invalidSignature));
 
-  for (const name of ['extension', 'scripts', 'package.json']) {
+  for (const name of ['extension', 'scripts', 'package.json', 'vendor/WebOS/apps']) {
     await cp(new URL(`../${name}`, import.meta.url), join(root, name), { recursive: true });
   }
   await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -65,7 +65,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       CORE_APP_ROTATION_PUBLIC_KEY_B64: rotation.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
     },
   });
-  const extension = join(root, 'dist', 'AutoOAI');
+  const extension = join(root, 'dist', 'WebVPS');
   context = await chromium.launchPersistentContext(join(root, 'profile'), {
     executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
     headless: true,
@@ -88,11 +88,11 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   await page.goto(workspace);
   const desktop = page.getByRole('navigation', { name: '桌面应用' });
   await desktop.waitFor();
-  assert.deepEqual(await desktop.getByRole('button').allTextContents(), ['文件管理', '应用中心', '下载']);
+  assert.deepEqual(await desktop.getByRole('button').allTextContents(), ['应用中心']);
   for (const height of [420, 560]) {
     await page.setViewportSize({ width: 1000, height });
     const positions = await desktop.evaluate(grid => {
-      const probes = Array.from({ length: 3 }, () => grid.firstElementChild.cloneNode(true));
+      const probes = Array.from({ length: 5 }, () => grid.firstElementChild.cloneNode(true));
       grid.append(...probes);
       try {
         return Array.from(grid.children, item => {
@@ -112,7 +112,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     assert.equal(positions[rows].y, positions[0].y);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  for (const title of ['文件管理', '下载', '应用中心']) {
+  for (const title of ['应用中心']) {
     await desktop.getByRole('button', { name: title, exact: true }).click();
     const window = page.getByRole('region', { name: title, exact: true });
     assert.equal(await window.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)');
@@ -167,7 +167,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('授权并安装').click();
     await button('运行').click();
     await visible('更新后的合成数据');
-    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '0.1.0');
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '0.2.0');
     assert.equal(page.url(), workspace);
 
     await button('停用').click();
@@ -251,6 +251,41 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('运行').click();
     await visible('标签页 · 支持');
     await visible('合成测试数据 · 5 条');
+
+    const desktopCases = [
+      ['location-check', 'AutoOAI', '核验任务', 'location-check.json', '授权并安装'],
+      ['workspace-settings', '文件管理', '将文件夹拖拽到此处', 'desktop.json', '确认安装'],
+      ['fetcher', '下载', '无任务', 'desktop.json', '确认安装'],
+    ];
+    const entries = [];
+    for (const [id, , , file] of desktopCases) {
+      const pkg = packages.find(bundle => bundle.entry.id === id);
+      entries.push(pkg.entry);
+      for (const asset of ['app-manifest.json', file]) {
+        assets.set(`${repo}${pkg.tag}/${asset}`, await readFile(join(generated, pkg.tag, asset)));
+      }
+    }
+    index = signAppDocument({
+      ...initialDocument, sequence: 11, apps: entries, revokedManifestDigests: [denied.manifestSha256],
+    }, rotation.privateKey);
+    await refresh();
+    for (const [id, title, content, , confirmation] of desktopCases) {
+      const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
+      const shortcut = page.locator('#desktop-' + id);
+      assert.equal(await shortcut.count(), 0);
+      await card.getByRole('button', { name: '安装', exact: true }).click();
+      await button(confirmation).click();
+      await shortcut.click();
+      const window = page.getByRole('region', { name: title, exact: true });
+      await window.getByText(content, { exact: true }).waitFor();
+      await button('关闭' + title).click();
+      await card.getByRole('button', { name: '停用', exact: true }).click();
+      await shortcut.waitFor({ state: 'hidden' });
+      await card.getByRole('button', { name: '启用', exact: true }).click();
+      await shortcut.waitFor();
+      await card.getByRole('button', { name: '卸载', exact: true }).click();
+      await shortcut.waitFor({ state: 'hidden' });
+    }
   } catch (error) {
     t.diagnostic(JSON.stringify(browserErrors));
     t.diagnostic(await page.locator('.signed-app-center').innerText({ timeout: 1000 }).catch(() => '应用中心不可读'));

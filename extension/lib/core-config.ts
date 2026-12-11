@@ -1,4 +1,4 @@
-const configUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json';
+const configUrl = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/runtime-config.json';
 
 export function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number), b = right.split('.').map(Number);

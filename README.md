@@ -1,27 +1,27 @@
-# AutoOAI
+# WebKernel · WebVPS
 
-AutoOAI 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗口和运行状态面板。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下手动加载。
+WebVPS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗口和运行状态面板。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下手动加载。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
 ## 架构
 
-工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 AutoOAI 发起的 Chrome 下载。
+工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 WebVPS 发起的 Chrome 下载。
 
-「文件管理」「下载」和「应用中心」共用 `DesktopWindow` 的白色窗口模板。应用中心从 Core 读取签名目录，支持安装、更新、启用、停用和卸载。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。
+「文件管理」「下载」和「应用中心」共用 `DesktopWindow` 的白色窗口模板。应用中心从 WebOS 读取签名目录，支持安装、更新、启用、停用和卸载。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。
 
-地点核验已从工作台和应用中心移除，原有任务数据和后台兼容逻辑保留。
+AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时使用固定的 WebOS 提交。AutoOAI 复用原地点核验队列和任务记录。文件管理和下载保留现有界面预览。
 
 ## 安装
 
-1. 在 GitHub Releases 下载 `AutoOAI-v<版本>.zip`，解压到固定目录。
+1. 在 GitHub Releases 下载 `WebVPS-v<版本>.zip`，解压到固定目录。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
-3. 固定「AutoOAI」，点击扩展图标打开独立工作台。
+3. 固定「WebVPS」，点击扩展图标打开独立工作台。
 4. 更新时把新版本解压覆盖到原目录，再在扩展管理页点击「重新加载」，以保留扩展 ID 和本机任务记录。
 
 ## 使用
 
-- 从桌面图标打开「文件管理」「下载」和「应用中心」，使用 Dock 切换已打开的窗口。图标按可用高度从上到下排列，每列排满后换到右侧下一列。
+- 先从桌面进入「应用中心」安装 AutoOAI、文件管理或下载。已启用的应用出现在桌面，使用 Dock 切换已打开的窗口。图标按可用高度从上到下排列，每列排满后换到右侧下一列。
 - 从应用中心安装「沙箱样例」，授权读取合成测试数据后点击「运行」。独立更新在同一工作台内进行，已安装版本和授权保存在本机。
 - 点击桌面右上角的状态条可展开系统指标和任务中心。
 - 状态条展开时，「核心」以绿色表示就绪，以红色表示不可用。将鼠标停在图标上可查看检查结果。
@@ -39,7 +39,7 @@ MV3 仓库需要以下 Actions 配置：
 发布步骤：
 
 1. 修改 `package.json` 的 `version`（构建时会写入 `manifest.json`）并提交。
-2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `AutoOAI-v<版本>.zip`。
+2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebVPS-v<版本>.zip`。
 3. 把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`，供核心状态和核验流程验证。已登记的时间保持原值。
 4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
 
@@ -50,13 +50,14 @@ Core 的发布与运行配置维护见 Core 仓库 README。
 ## 本地开发
 
 ```powershell
+git submodule update --init
 npm ci
 npm test
 npm run typecheck
 npm run build
 ```
 
-构建结果在 `dist/AutoOAI/`，可在 Chrome 开发者模式中加载并操作工作台。
+构建结果在 `dist/WebVPS/`，可在 Chrome 开发者模式中加载并操作工作台。
 
 与 Core 的契约测试需要本地 Core 仓库，先在 Core 中执行 `cargo build --locked --release --target wasm32-unknown-unknown`，再运行：
 
@@ -67,4 +68,4 @@ node --import tsx --test tests/runtime-contract.test.mjs
 
 应用中心的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。`CORE_WORKSPACE` 默认指向相邻的 Core 工作区。
 
-地点核验后台兼容性的 Chromium 回归使用相同环境。先在 Core 运行 `cargo build --locked --release --target wasm32-unknown-unknown`，再在 MV3 运行 `node --test tests/location-app-browser.mjs`。测试确认该应用从桌面和应用中心移除，并通过测试夹具核对独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。
+地点核验后台兼容性的 Chromium 回归使用相同环境。先在 Core 运行 `cargo build --locked --release --target wasm32-unknown-unknown`，再在 MV3 运行 `node --test tests/location-app-browser.mjs`。测试核对 AutoOAI 的安装后桌面入口，并通过测试夹具验证独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。

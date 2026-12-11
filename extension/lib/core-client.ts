@@ -3,7 +3,8 @@ import { getReleaseMetadata } from './build-metadata';
 
 declare const __CORE_RUNTIME_PUBLIC_KEY_B64__: string;
 
-const repository = 'Ben8368/oai-ads-workflow-core';
+const repository = 'Ben8368/WebOS';
+const legacyRepository = 'Ben8368/oai-ads-workflow-core';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const decodeBase64 = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0));
@@ -59,7 +60,8 @@ function validateManifest(manifest: any, tagName: string): boolean {
     || manifest.tagName !== tagName || manifest.coreVersion !== tagName.slice(1)
     || !/^v\d+\.\d+\.\d+$/.test(tagName)) return false;
   const wasmUrl = `https://github.com/${repository}/releases/download/${tagName}/core.wasm`;
-  if (manifest.wasm?.url !== wasmUrl || !/^[a-f\d]{64}$/.test(manifest.wasm.sha256)
+  const legacyUrl = wasmUrl.replace(repository, legacyRepository);
+  if (![wasmUrl, legacyUrl].includes(manifest.wasm?.url) || !/^[a-f\d]{64}$/.test(manifest.wasm.sha256)
     || !Number.isSafeInteger(manifest.wasm.size) || manifest.wasm.size < 1 || manifest.wasm.size > 20 * 1024 * 1024) return false;
   return true;
 }
@@ -85,7 +87,7 @@ async function instantiateCore(coreVersion: string): Promise<CoreRuntime> {
     runtimeCache = { ...runtimeCache, coreVersion: manifest.coreVersion };
     return runtimeCache;
   }
-  const wasmResponse = await fetch(manifest.wasm.url, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
+  const wasmResponse = await fetch(`https://github.com/${repository}/releases/download/${tagName}/core.wasm`, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20000) });
   if (!wasmResponse.ok) throw new Error(`Core Wasm 下载失败 (HTTP ${wasmResponse.status})。`);
   if (!isRuntimeAssetSource(wasmResponse.url)) throw new Error('Core Wasm 下载来源无效。');
   const wasm = await readLimited(wasmResponse, manifest.wasm.size, 'Core Wasm 超过清单大小或不可读取。');

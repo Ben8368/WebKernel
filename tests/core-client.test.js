@@ -13,7 +13,7 @@ test('runtime assets must finish downloading from an HTTPS GitHub origin', () =>
 });
 
 test('public GitHub runtime config gates extension compatibility and kill switch', async t => {
-  const configUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/runtime-config.json';
+  const configUrl = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/runtime-config.json';
   globalThis.chrome = { runtime: { getManifest: () => ({ version: '0.1.0' }) } };
   t.after(() => { delete globalThis.chrome; });
   let response = Response.json({ schemaVersion: 2, enabled: true, minimumExtensionVersion: '0.1.0', minimumCoreVersion: '1.0.0', latestCoreVersion: '1.0.0', releaseWindows: {}, revokedBuildIds: [] });

@@ -5,7 +5,8 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "paths": {
-      "auto-oai-src/*": ["./extension/auto-oai/src/*"]
+      "auto-oai-src/*": ["./extension/auto-oai/src/*"],
+      "webos-apps/*": ["./vendor/WebOS/apps/*"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["chrome"],

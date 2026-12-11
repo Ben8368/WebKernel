@@ -7,6 +7,7 @@ import { formatReleaseTime } from "../extension/lib/release-time.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
+const appsDir = resolve(projectRoot, "vendor/WebOS/apps");
 const distDir = resolve(projectRoot, "dist");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
 const { artifactName } = packageJson;
@@ -24,7 +25,8 @@ if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version)
 
 const meta = {
   schemaVersion: 3,
-  projectName: packageJson.name,
+  // Preserve the signed release identity independently of the npm and display names.
+  projectName: "oai-ads-workflow",
   version: packageJson.version,
   buildId: "",
   releasedAt: "",
@@ -123,12 +125,19 @@ await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
 await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
 await cp(resolve(sourceDir, "auto-oai/public"), outputDir, {recursive: true});
+const bundledApps = ["location-check", "workspace-settings", "fetcher"];
+const appIcons = resolve(outputDir, "static/app/icons/installed");
+await mkdir(appIcons, { recursive: true });
+for (const id of bundledApps) {
+  await cp(resolve(appsDir, id, "icon.png"), resolve(appIcons, id + ".png"));
+}
 const commonBuildOptions = {
   outdir: outputDir,
   bundle: true,
   platform: "browser",
   target: "chrome120",
   alias: {
+    "webos-apps": appsDir,
     "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
   },
 };
