@@ -57,7 +57,7 @@
   display: flex;
   align-items: center;
   height: var(--app-window-header-height);
-  padding: 0 var(--app-window-header-padding-x);
+  padding-left: var(--app-window-header-padding-x);
   background: transparent;
   color: var(--window-text);
   cursor: default;
@@ -93,28 +93,24 @@
 
 .mt-window-controls {
   display: flex;
-  align-items: center;
-  gap: var(--app-window-control-gap);
+  align-self: stretch;
   margin-left: auto;
 }
 
 .mt-window-btn {
   display: grid;
   place-items: center;
-  width: var(--app-window-control-size);
-  height: var(--app-window-control-size);
-  border-radius: var(--app-window-control-radius);
+  width: 46px;
   border: none;
   background: transparent;
-  color: var(--window-text-muted);
+  color: var(--window-text);
   cursor: pointer;
   padding: 0;
-  transition: background var(--window-motion-fast) var(--window-motion-ease), color var(--window-motion-fast) var(--window-motion-ease), transform var(--window-motion-fast) var(--window-motion-ease);
 }
 
 .mt-window-btn svg {
-  width: var(--app-window-control-icon-size);
-  height: var(--app-window-control-icon-size);
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.9;
@@ -122,14 +118,13 @@
   stroke-linejoin: round;
 }
 
-.mt-window-btn:hover {
-  background: var(--window-surface-control);
-  color: var(--window-text);
+.mt-window-btn:is(:hover, :active) {
+  background: color-mix(in srgb, currentColor 4%, transparent);
 }
 
-.mt-window-btn:active {
-  background: color-mix(in srgb, var(--window-text) 12%, var(--window-surface-control));
-  transform: scale(0.95);
+.mt-window-btn--close:is(:hover, :active) {
+  background: #db382c;
+  color: #fff;
 }
 
 .mt-window-body {

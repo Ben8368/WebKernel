@@ -8,10 +8,6 @@
   --app-window-brand-icon-size: 26px;
   --app-window-brand-icon-radius: 7px;
   --app-window-title-font-size: 14px;
-  --app-window-control-gap: var(--window-space-2);
-  --app-window-control-size: var(--window-control-height);
-  --app-window-control-radius: var(--window-radius-control);
-  --app-window-control-icon-size: 14px;
 }
 
 .mt-app-loading {

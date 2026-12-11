@@ -3,11 +3,10 @@
   --window-text-muted: #363636;
   --window-surface: #f1f1f1;
   --window-surface-control: #e4e4e4;
-  --app-window-header-height: 43px;
+  --app-window-header-height: 44px;
   --app-window-header-padding-x: 14px;
   --app-window-brand-gap: 8px;
   --app-window-brand-icon-size: 24px;
-  --app-window-control-gap: 4px;
   --app-window-radius: 16px;
   background: var(--window-surface);
   border: 0;

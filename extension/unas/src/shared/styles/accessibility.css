@@ -10,7 +10,7 @@ button:disabled { cursor: not-allowed; }
 .mt-windows { left: 72px; right: 20px; bottom: 16px; }
 .mt-window { min-width: 0; min-height: 0; }
 .mt-left-nav__section--apps { overflow-y: auto; min-height: 0; width: 100%; align-items: center; }
-.mt-window-btn { min-width: 36px; color: var(--window-text); }
+.mt-window-btn:focus-visible { outline-offset: -4px; }
 
 @media (prefers-reduced-transparency: reduce) {
   .mt-window-body { background: var(--window-surface); }
@@ -23,6 +23,7 @@ button:disabled { cursor: not-allowed; }
   .mt-window, .mt-right-panel, .rp-card, .rp-panel-toggle, .mt-left-nav { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
   .mt-right-panel { --rp-text: CanvasText; --rp-muted: CanvasText; --rp-border: CanvasText; --rp-blue: Highlight; }
   .rp-gauge-track { stroke: GrayText; }
+  .mt-window-btn:is(:hover, :active) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   :focus-visible { outline: 3px solid Highlight !important; }
 }
 @media (max-width: 1100px) {
@@ -44,12 +45,10 @@ button:disabled { cursor: not-allowed; }
   .mt-left-nav__sep { width: 1px; height: 22px; margin: 0 var(--window-space-2); }
   .mt-main { bottom: 76px; left: 12px; }
   .mt-windows { left: 6px; right: 6px; bottom: 72px; }
-  .mt-window-header { padding: 0 8px; }
+  .mt-window-header { padding-left: 8px; }
   .mt-window-brand img { display: none; }
-  .mt-window-controls { gap: 4px; }
   .mt-window-brand { font-size: 13px; }
 }
 @media (pointer: coarse) {
   button { min-height: 44px; }
-  .mt-window-btn { min-width: 40px; }
 }

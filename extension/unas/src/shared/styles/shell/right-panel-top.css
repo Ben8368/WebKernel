@@ -30,7 +30,6 @@
   transition: opacity var(--rp-transition);
 }
 .rp-panel-content { display: grid; gap: 6px; margin-top: 6px; overflow: auto; border-radius: 12px; }
-.rp-system-details[hidden] { display: none; }
 
 .rp-panel-toggle {
   position: relative;
@@ -115,17 +114,6 @@
 .rp-card-meta { color: var(--rp-muted); font-size: 11px; }
 .rp-system { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .rp-runtime { display: flex; flex-direction: column; align-items: flex-start; }
-.rp-details-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 22px;
-  background: transparent;
-  border: 0;
-  color: inherit;
-}
-.rp-card-chevron { color: var(--rp-muted); font-size: 13px; }
-.rp-details-toggle[aria-expanded='true'] .rp-card-chevron { rotate: 180deg; }
 .rp-uptime { display: grid; gap: 4px; margin-top: auto; padding-top: 8px; color: var(--rp-muted); font-size: 12px; }
 .rp-uptime strong { color: var(--rp-text); }
 

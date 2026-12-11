@@ -11,7 +11,6 @@ const platformNames = { win: 'Windows', mac: 'macOS', linux: 'Linux', cros: 'Chr
 
 export function RightPanel() {
   const [isOpen, setIsOpen] = useState(() => !matchMedia('(max-width: 600px)').matches)
-  const [showDetails, setShowDetails] = useState(false)
   const [system, setSystem] = useState<Awaited<ReturnType<typeof readBrowserSystemMetrics>>>()
   const [details, setDetails] = useState<Awaited<ReturnType<typeof readSystemDetails>>>()
   const [error, setError] = useState('')
@@ -33,7 +32,7 @@ export function RightPanel() {
   useVisibilityPolling(async signal => {
     const result = await readSystemDetails()
     if (!signal.aborted) setDetails(result)
-  }, 30000, isOpen && showDetails)
+  }, 30000, isOpen)
 
   const memoryDetail = system?.memoryTotal
     ? `${formatBytes(system.memoryUsed)} / ${formatBytes(system.memoryTotal)}`
@@ -74,35 +73,31 @@ export function RightPanel() {
 
       <div id="runtime-status-panel" className="rp-panel-reveal" inert={!isOpen}>
         <div className="rp-panel-content">
-        <section className="rp-card" aria-label="系统状态">
-          <div className="rp-system">
-            <div className="rp-runtime">
-              <button type="button" className="rp-details-toggle" aria-expanded={showDetails} aria-controls="system-details-content"
-                title="系统详情" onClick={() => setShowDetails(open => !open)}>
-                <span className="rp-card-title">运行状态</span>
-                <span className="rp-card-chevron" aria-hidden="true">⌄</span>
-              </button>
-              <strong className="rp-system-name">AutoOAI</strong>
-              <div className="rp-uptime"><span>本次运行</span><strong>{uptime}</strong></div>
+          <section className="rp-card" aria-labelledby="system-status-title">
+            <div className="rp-system">
+              <div className="rp-runtime">
+                <h2 id="system-status-title" className="rp-card-title">运行状态</h2>
+                <strong className="rp-system-name">AutoOAI</strong>
+                <div className="rp-uptime"><span>本次运行</span><strong>{uptime}</strong></div>
+              </div>
+              <div className="rp-gauges">
+                <GaugeSvg value={system?.cpuPercent} label="CPU" />
+                <GaugeSvg value={system?.memoryPercent} label="内存" title={memoryDetail}
+                  display={system?.memoryUsed === undefined ? undefined : formatBytes(system.memoryUsed)} />
+                <GaugeSvg value={health} label="资源状态" title={healthStatus(health)}
+                  display={health === undefined ? undefined : String(health)} />
+              </div>
             </div>
-            <div className="rp-gauges">
-              <GaugeSvg value={system?.cpuPercent} label="CPU" />
-              <GaugeSvg value={system?.memoryPercent} label="内存" title={memoryDetail}
-                display={system?.memoryUsed === undefined ? undefined : formatBytes(system.memoryUsed)} />
-              <GaugeSvg value={health} label="资源状态" title={healthStatus(health)}
-                display={health === undefined ? undefined : String(health)} />
+            {error && <div className="rp-error" role="alert">{error}</div>}
+            <div className="rp-system-details">
+              <Detail label="系统" value={details?.platform ? platformNames[details.platform] : undefined} />
+              <Detail label="CPU" value={compactCpuModel(system?.cpuModel)} />
+              <Detail label="内存" value={memoryDetail} />
+              {system?.cpuTemperature !== undefined && <Detail label="CPU 温度" value={`${system.cpuTemperature.toFixed(1)} °C`} />}
+              <Detail label="GPU" value={details?.gpuModel} />
+              <Detail label="当前屏幕" value={details?.display} />
             </div>
-          </div>
-          {error && <div className="rp-error" role="alert">{error}</div>}
-          <div id="system-details-content" className="rp-system-details" hidden={!showDetails}>
-            <Detail label="系统" value={details?.platform ? platformNames[details.platform] : undefined} />
-            <Detail label="CPU" value={compactCpuModel(system?.cpuModel)} />
-            <Detail label="内存" value={memoryDetail} />
-            {system?.cpuTemperature !== undefined && <Detail label="CPU 温度" value={`${system.cpuTemperature.toFixed(1)} °C`} />}
-            <Detail label="GPU" value={details?.gpuModel} />
-            <Detail label="当前屏幕" value={details?.display} />
-          </div>
-        </section>
+          </section>
 
           <DownloadTasks {...downloads} />
         </div>
