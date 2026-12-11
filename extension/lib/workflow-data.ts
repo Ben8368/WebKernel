@@ -47,7 +47,7 @@ export function parseCSV(text) {
   if(field||row.length){row.push(field);rows.push(row);}
   return rows;
 }
-export function placesFromRows(rows) {
+export function placesFromRows(rows: unknown[][]): string[] {
   const clean=rows.filter(r=>r.some(x=>String(x??'').trim()));
   if(!clean.length)return [];
   const headers=clean[0].map(v=>String(v??'').trim().toLowerCase());
@@ -56,7 +56,7 @@ export function placesFromRows(rows) {
   return [...new Set(data.map(r=>String(r[col<0?0:col]??'').trim()).filter(Boolean))];
 }
 export const makeJobs = places => places.map(place=>({id:crypto.randomUUID(),place,status:'pending',phase:'',sources:[],results:[],error:'',token:'',aiUrl:'',aiTab:null}));
-export const statuses = {pending:'待处理',running:'处理中',done:'已完成',failed:'待修复',uncertain:'需核对发送状态',historical:'历史暂存结果'};
+export const statuses = {pending:'待处理',running:'处理中',done:'已完成',failed:'待修复',uncertain:'需核对发送状态',review:'需核对上传',historical:'历史暂存结果'};
 export function csvCell(v) {
   let s=String(v??''); if(/^[\s\uFEFF]*[=+\-@\t\r]/.test(s))s="'"+s;
   return '"'+s.replaceAll('"','""')+'"';

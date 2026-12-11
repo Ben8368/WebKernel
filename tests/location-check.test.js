@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createLocationController } from '../extension/location-check/controller.ts';
+import { emptyJob, migrateLegacy } from '../extension/location-check/state.ts';
+import { readLocationDefinition } from '../extension/location-check/definition.ts';
+import { exportCSV } from '../extension/lib/workflow-data.ts';
+
+const origin = 'https://www.doubao.com';
+const chat = { tabId: 4, documentId: 'original-document', url: `${origin}/chat/` };
+const core = { coreVersion: '1.0.0', wasmHash: 'f'.repeat(64) };
+const results = Array.from({ length: 5 }, (_, index) => ({ index: index + 1, result: '匹配', confidence: '高', reason: '保留的视觉依据' }));
+const definition = {
+  schemaVersion: 1,
+  view: { title: '地点核验', placesLabel: '地点', consent: '确认授权', startLabel: '开始核验', resultsLabel: '结果' },
+  workflow: {
+    start: ['find-covers', 'read-images', 'open-chat', 'build-prompt', 'prepare-chat', 'submit', 'collect-reply'],
+    recover: 'collect-reply', stableReplyReads: 3,
+  },
+};
+const artifact = { entry: { id: 'location-check', version: '1.0.0', manifestSha256: 'a'.repeat(64) } };
+
+test('a signed workflow must preserve send prerequisites and read-only recovery', () => {
+  const serialize = source => readLocationDefinition(JSON.stringify(source));
+  assert.deepEqual(serialize(definition), definition);
+  for (const workflow of [
+    { recover: 'submit' },
+    { start: ['submit', 'read-images', 'open-chat', 'build-prompt', 'prepare-chat', 'find-covers', 'collect-reply'] },
+    { start: ['find-covers', 'read-images', 'open-chat', 'build-prompt', 'prepare-chat', 'submit', 'submit'] },
+    { stableReplyReads: 1 },
+  ]) {
+    assert.throws(() => serialize({ ...definition, workflow: { ...definition.workflow, ...workflow } }));
+  }
+});
+
+function stored(initial, beforeSave = () => {}) {
+  let queue = structuredClone(initial);
+  return {
+    load: async () => structuredClone(queue),
+    save: async next => { beforeSave(next); queue = structuredClone(next); },
+  };
+}
+
+function fixture(overrides = {}) {
+  return {
+    getLocationWorkflow: async (pinned = artifact) => ({ artifact: pinned, definition }),
+    requireSitePermissions: async () => {},
+    assertCoreReady: async expected => { assert.ok(!expected || expected.wasmHash === core.wasmHash); return core; },
+    findCovers: async () => Array.from({ length: 5 }, () => ({})),
+    readImage: async () => ({}),
+    openChat: async () => chat,
+    getCorePrompt: async (_place, token, expected) => { assert.deepEqual(expected, core); return token; },
+    prepareChat: async () => {},
+    sendChat: async () => {},
+    reconnectChat: async () => chat,
+    readChat: async (_chat, _settings, token) => ({ text: `END_${token}`, url: `${origin}/chat/fixture` }),
+    parseCoreReply: async (_text, _token, expected) => { assert.deepEqual(expected, core); return results; },
+    ...overrides,
+  };
+}
+
+test('migration retains settings, original tokens and exportable history and flags possible sends', () => {
+  const old = { jobs: [
+    { ...emptyJob('done', '旧结果'), status: 'done', results },
+    { ...emptyJob('sent', '旧发送'), status: 'running', phase: 'sending', token: 'LC01234567890123456789', aiUrl: `${origin}/chat/legacy` },
+    { ...emptyJob('upload', '旧上传'), status: 'running', phase: '上传5张图片' },
+    emptyJob('pending', '旧队列'),
+  ], config: { delay: 15, composer: '.legacy' } };
+  const before = structuredClone(old);
+  const queue = migrateLegacy(old);
+  assert.deepEqual(old, before);
+  assert.deepEqual(queue.jobs.map(job => job.status), ['done', 'uncertain', 'review', 'pending']);
+  assert.equal(queue.jobs[1].token, old.jobs[1].token);
+  assert.equal(queue.jobs[1].aiUrl, old.jobs[1].aiUrl);
+  assert.equal(queue.settings.delay, 15);
+  assert.equal(queue.settings.composer, '.legacy');
+  assert.match(exportCSV(queue.jobs), /保留的视觉依据/);
+});
+
+test('a single background run finishes without a workspace and persists intent before either site effect', async () => {
+  const store = stored(migrateLegacy());
+  const checkpoints = [];
+  const services = fixture({
+    prepareChat: async () => { checkpoints.push((await store.load()).jobs[0].phase); },
+    sendChat: async () => { checkpoints.push((await store.load()).jobs[0].phase); },
+  });
+  const controller = createLocationController(store, async () => {}, services);
+  await controller.command({ type: 'add', places: ['测试地点', '测试地点'] });
+  const starts = await Promise.allSettled([1, 2].map(() => controller.command({ type: 'start', consent: true })));
+  assert.equal(starts.filter(result => result.status === 'fulfilled').length, 1);
+  // The requesting window has no ongoing connection to the executor.
+  await controller.kick();
+  assert.deepEqual(checkpoints, ['uploading', 'sending']);
+  const reopened = createLocationController(store, async () => {}, services);
+  const { jobs, active } = await reopened.command({ type: 'read' });
+  assert.equal(active, null);
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(jobs[0].results, results);
+  assert.equal(jobs[0].aiUrl, `${origin}/chat/fixture`);
+  assert.deepEqual(jobs[0].application, artifact.entry);
+  assert.deepEqual((await store.load()).appArtifacts, []);
+});
+
+test('a recreated worker reads a known reply and holds an ambiguous send for explicit read-only recovery', async () => {
+  for (const phase of ['reply', 'sending']) {
+    const job = { ...emptyJob('one', '待恢复地点'), status: 'running', phase, chat, core, token: 'LC01234567890123456789', replyUntil: Date.now() + 60_000 };
+    const store = stored({ ...migrateLegacy(), jobs: [job], active: { id: 'interrupted' } });
+    const services = fixture({
+      prepareChat: async () => assert.fail('recovery uploaded again'),
+      sendChat: async () => assert.fail('recovery sent again'),
+    });
+    const restarted = createLocationController(store, async () => {}, services);
+    await restarted.kick();
+    if (phase === 'sending') {
+      assert.equal((await store.load()).jobs[0].status, 'uncertain');
+      await restarted.command({ type: 'retry' });
+      assert.equal((await store.load()).jobs[0].status, 'uncertain');
+      await restarted.command({ type: 'recover', id: job.id });
+      await restarted.kick();
+    }
+    assert.deepEqual((await store.load()).jobs[0].results, results);
+    assert.equal((await store.load()).jobs[0].status, 'done');
+  }
+});
+
+test('recovery preserves a job when the original application package is missing or fails authorization', async () => {
+  for (const retained of [false, true]) {
+    const original = { ...emptyJob('one', '待恢复地点'), status: 'uncertain', phase: 'reply', chat, core,
+      token: 'LC01234567890123456789', application: artifact.entry };
+    const store = stored({ ...migrateLegacy(), jobs: [original], appArtifacts: retained ? [artifact] : [] });
+    const services = fixture({
+      getLocationWorkflow: async pinned => {
+        assert.deepEqual(pinned, artifact);
+        throw new Error('应用已撤销。');
+      },
+      reconnectChat: async () => assert.fail('recovery opened a site without the original authorized package'),
+      sendChat: async () => assert.fail('recovery sent again'),
+    });
+    const controller = createLocationController(store, async () => {}, services);
+    await controller.command({ type: 'recover', id: original.id });
+    await controller.kick();
+    const queue = await store.load();
+    assert.equal(queue.active, null);
+    assert.equal(queue.jobs[0].status, 'uncertain');
+    assert.deepEqual(queue.jobs[0].application, original.application);
+    assert.deepEqual(queue.appArtifacts, retained ? [artifact] : []);
+    assert.match(queue.jobs[0].error, retained ? /已撤销/ : /缺少原任务的签名应用包/);
+  }
+});
+
+test('a failed send checkpoint blocks the click and a lost click response blocks retry', async () => {
+  for (const cannotPersist of [true, false]) {
+    const job = emptyJob('one', '异常任务');
+    const store = stored({ ...migrateLegacy(), jobs: [job] }, next => {
+      if (cannotPersist && next.jobs[0].phase === 'sending') throw new Error('写入失败');
+    });
+    let clicks = 0;
+    const services = fixture({ sendChat: async () => { clicks++; throw new Error('发送后响应丢失'); } });
+    const controller = createLocationController(store, async () => {}, services);
+    await controller.command({ type: 'start', consent: true });
+    await controller.kick();
+    await controller.command({ type: 'retry' });
+    assert.equal((await store.load()).jobs[0].status, cannotPersist ? 'review' : 'uncertain');
+    assert.equal(clicks, cannotPersist ? 0 : 1);
+  }
+});
+
+test('pausing during upload leaves a review checkpoint and cannot reach send', async () => {
+  const store = stored({ ...migrateLegacy(), jobs: [emptyJob('one', '暂停地点')] });
+  let finishUpload;
+  const uploadFinished = new Promise(resolve => { finishUpload = resolve; });
+  let markUploading;
+  const uploading = new Promise(resolve => { markUploading = resolve; });
+  const services = fixture({
+    prepareChat: async () => { markUploading(); await uploadFinished; },
+    sendChat: async () => assert.fail('a paused upload reached send'),
+  });
+  const controller = createLocationController(store, async () => {}, services);
+  await controller.command({ type: 'start', consent: true });
+  await uploading;
+  await controller.command({ type: 'pause' });
+  finishUpload();
+  await controller.kick();
+  const { jobs, active } = await store.load();
+  assert.equal(active, null);
+  assert.equal(jobs[0].status, 'review');
+  assert.equal(jobs[0].phase, 'uploading');
+});

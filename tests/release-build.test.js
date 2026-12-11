@@ -10,6 +10,7 @@ import { unzipSync } from "fflate";
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const runtimePublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
+const appPublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 const chromeKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 
 async function fixture(t) {
@@ -29,6 +30,7 @@ async function fixture(t) {
       GITHUB_EVENT_NAME: "release",
       GITHUB_EVENT_PATH: eventPath,
       CORE_RUNTIME_PUBLIC_KEY_B64: runtimePublicKey.export({ type: "spki", format: "der" }).toString("base64"),
+      CORE_APP_PUBLIC_KEY_B64: appPublicKey.export({ type: "spki", format: "der" }).toString("base64"),
       BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64"),
       CHROME_EXTENSION_PUBLIC_KEY_B64: chromeKey.export({ type: "spki", format: "der" }).toString("base64"),
     },
@@ -65,10 +67,13 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
   assert.equal(manifest.description, "AutoOAI 工作台");
-  assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory"]);
-  assert.deepEqual(manifest.host_permissions, ["https://github.com/*", "https://release-assets.githubusercontent.com/*"]);
-  assert.equal(manifest.optional_host_permissions, undefined);
+  assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory", "alarms", "storage", "scripting"]);
+  assert.deepEqual(manifest.host_permissions, ["https://github.com/*", "https://release-assets.githubusercontent.com/*", "https://raw.githubusercontent.com/*"]);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://www.xiaohongshu.com/*", "https://*.xiaohongshu.com/*", "https://*.xhscdn.com/*", "https://www.doubao.com/*"]);
   assert.equal(manifest.web_accessible_resources, undefined);
+  assert.deepEqual(manifest.sandbox.pages, ["app-sandbox.html"]);
+  assert.match(manifest.content_security_policy.sandbox, /worker-src blob:/);
+  assert.doesNotMatch(manifest.content_security_policy.sandbox, /allow-same-origin|unsafe-eval/);
 
   const rebuild = run(copy, args);
   assert.equal(rebuild.status, 0, rebuild.stderr);
@@ -86,8 +91,13 @@ test("release metadata is tied to the published release and is stable when rebui
     .join("\n");
   assert.ok(workspaceScripts.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
   assert.ok(workspaceScripts.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
+  assert.ok(workspaceScripts.includes(copy.env.CORE_APP_PUBLIC_KEY_B64));
+  const background = Buffer.from(entries["AutoOAI/background.js"]).toString("utf8");
+  assert.ok(background.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
+  assert.ok(background.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
+  assert.ok(Object.keys(entries).some(path => /\/LocationCheckApp-.+\.js$/.test(path)));
   assert.ok(!workspaceScripts.includes(copy.env.BUILD_SIGNING_PRIVATE_KEY_B64));
-  for (const file of ["workspace.html", "workspace.js", "workspace.css", "static/wallpaper.webp", "static/app/icons/default/files.png", "static/app/icons/default/download.png"]) {
+  for (const file of ["workspace.html", "workspace.js", "workspace.css", "app-sandbox.html", "app-sandbox.js", "static/wallpaper.webp", "static/app/icons/default/files.png", "static/app/icons/default/download.png"]) {
     assert.ok(entries[`AutoOAI/${file}`]);
   }
   assert.equal(entries["AutoOAI/archive-worker.js"], undefined);

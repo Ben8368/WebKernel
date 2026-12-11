@@ -6,9 +6,10 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `extension/background.ts` | Service Worker：打开或聚焦独立工作台 |
+| `extension/background-entry.ts`、`background.ts` | Service Worker：打开或聚焦独立工作台、接收核验命令、唤醒后台任务 |
 | `extension/auto-oai/` | AutoOAI 桌面、应用窗口、核心状态、系统与任务面板 |
-| `extension/panel.ts` | 待接入工作台的原地点核验流程：状态机、持久化和 CSV 导出 |
+| `extension/location-check/` | 地点核验任务执行、网站动作、IndexedDB 检查点及旧记录迁移 |
+| `extension/panel.ts` | 原浮窗流程，供现有回归夹具使用 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
 | `extension/lib/core-config.ts` | 匿名读取 Core `main` 分支的 `runtime-config.json` 并校验 |
 | `extension/lib/core-client.ts` | 下载并验签运行清单、校验 Wasm 大小与 SHA-256、调用 JSON ABI |
@@ -35,6 +36,7 @@
 - 只通过正常网页交互操作小红书和豆包，不调用私有接口，不绕过登录、验证码或访问限制。
 - 网站 DOM 可能改版：适配器在找不到元素、状态不明确或上传结果不确定时返回错误并暂停任务，不要猜测或重复提交。
 - 任务状态变更后立即持久化；修改 `panel.ts` 时注意重复提交、恢复运行和失败后结果保留。
+- 新任务在后台固定 Core 版本和摘要，上传及发送前写入检查点。只有正常执行路径可提交，恢复路径按原任务编号和会话只读读取。旧存储 `locationChecker_v1` 作为 IndexedDB 首次迁移来源保留。
 - `manifest.json` 保持最小权限；新增权限、host 或修改 CSP（当前仅为 Wasm 开放 `wasm-unsafe-eval`）需说明理由。
 
 ## 构建与发布
@@ -42,7 +44,7 @@
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
 - Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
-- 未签名的开发构建可用于操作工作台。核验能力待接入工作台。
+- 未签名的开发构建可用于操作工作台、导入与导出本机任务。实际网站核验使用已登记且租期有效的签名发布构建。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
 ## 检查命令

@@ -42,6 +42,7 @@ jobs:
         run: npm run package
         env:
           CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
+          CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
           CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
           BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
       - name: Upload ZIP and report the lease

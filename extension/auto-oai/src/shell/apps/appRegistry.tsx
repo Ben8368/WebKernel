@@ -19,6 +19,12 @@ export const appRegistry = [
     icon: '/static/app/icons/default/download.png',
     component: lazy(() => import('auto-oai-src/features/downloader/DownloaderApp')),
   },
+  {
+    id: 'location-check',
+    title: '地点核验',
+    icon: '/static/app/icons/default/location-check.svg',
+    component: lazy(() => import('auto-oai-src/features/location-check/LocationCheckApp')),
+  },
 ] as const
 
 export type AppId = (typeof appRegistry)[number]['id']

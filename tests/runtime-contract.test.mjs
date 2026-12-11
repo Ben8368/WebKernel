@@ -105,7 +105,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   corruptWasm = true;
   await assert.rejects(assertCoreReady(), /SHA-256 校验失败/);
   corruptWasm = false;
-  await assertCoreReady();
+  const pinned = await assertCoreReady();
 
   const token = "LC01234567890123456789";
   assert.ok((await getCorePrompt("上海", token)).includes(`END_${token}`));
@@ -115,6 +115,15 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   const reply = JSON.stringify({ task: token, images });
   assert.deepEqual(await parseCoreReply(`${reply}\nEND_${token}`, token), images.toReversed());
   assert.equal(await parseCoreReply(reply, token), null);
+  activeConfig.latestCoreVersion = '99.0.0';
+  assert.deepEqual(await assertCoreReady(pinned), pinned);
+  assert.ok((await getCorePrompt("上海", token, pinned)).includes(`END_${token}`));
+  assert.deepEqual(await parseCoreReply(`${reply}\nEND_${token}`, token, pinned), images.toReversed());
+  await assert.rejects(assertCoreReady({ ...pinned, wasmHash: '0'.repeat(64) }), /摘要/);
+  activeConfig.minimumCoreVersion = '99.0.0';
+  await assert.rejects(assertCoreReady(pinned), /过旧/);
+  activeConfig.latestCoreVersion = coreVersion;
+  activeConfig.minimumCoreVersion = config.minimumCoreVersion;
   networkDown = true;
   await assert.rejects(assertCoreReady(), /无法从 GitHub 读取/);
   networkDown = false;

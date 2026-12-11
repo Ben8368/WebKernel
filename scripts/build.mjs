@@ -36,6 +36,13 @@ const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), 
 manifest.version = packageJson.version;
 let buildSigningPublicKey = "";
 let coreRuntimePublicKey = "";
+const coreAppPublicKey = process.env.CORE_APP_PUBLIC_KEY_B64 ?? "";
+if (coreAppPublicKey) {
+  const key = createPublicKey({ key: Buffer.from(coreAppPublicKey, "base64"), format: "der", type: "spki" });
+  if (key.asymmetricKeyType !== "rsa" || key.export({ format: "der", type: "spki" }).toString("base64") !== coreAppPublicKey) {
+    throw new Error("CORE_APP_PUBLIC_KEY_B64 must contain a canonical RSA SPKI public key.");
+  }
+}
 if (isRelease) {
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64, CORE_RUNTIME_PUBLIC_KEY_B64, CHROME_EXTENSION_PUBLIC_KEY_B64 } = process.env;
   if (GITHUB_EVENT_NAME !== "release" || !GITHUB_EVENT_PATH) {
@@ -104,10 +111,19 @@ const commonBuildOptions = {
     "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
   },
 };
+const signingDefines = {
+  __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
+  __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
+  __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+};
 await build({
   ...commonBuildOptions,
-  entryPoints: {background: resolve(sourceDir, "background.ts")},
+  entryPoints: {
+    background: resolve(sourceDir, "background-entry.ts"),
+    "app-sandbox": resolve(sourceDir, "app-catalog/sandbox-page.ts"),
+  },
   format: "iife",
+  define: signingDefines,
 });
 await build({
   ...commonBuildOptions,
@@ -119,8 +135,7 @@ await build({
   jsx: "automatic",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
-    __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),
+    ...signingDefines,
   },
 });
 await build({

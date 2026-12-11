@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { cp, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
+const repo = 'https://github.com/Ben8368/oai-ads-workflow-core/releases/download/';
+const indexUrl = 'https://raw.githubusercontent.com/Ben8368/oai-ads-workflow-core/main/registry/catalog.json';
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('Chromium installs, updates, stops, and uninstalls signed apps and refuses invalid input', { timeout: 100_000 }, async t => {
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const core = resolve(process.env.CORE_WORKSPACE || '../oai-ads-workflow-core');
+  const { buildSampleDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
+  const root = await mkdtemp(join(tmpdir(), 'autooai-app-catalog-test-'));
+  let context;
+  t.after(async () => {
+    await context?.close();
+    assert.equal(dirname(root), resolve(tmpdir()));
+    await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 400 });
+  });
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const generated = join(root, 'distribution');
+  const initial = await buildSampleDistribution({ key: privateKey, sequence: 1, output: generated });
+  const initialCatalog = await readFile(join(generated, 'catalog.json'));
+  const initialSource = await readFile(join(generated, initial.tag, 'app.js'));
+  const assets = new Map([
+    [`${repo}${initial.tag}/app-manifest.json`, await readFile(join(generated, initial.tag, 'app-manifest.json'))],
+    [`${repo}${initial.tag}/app.js`, initialSource],
+  ]);
+  const initialDocument = JSON.parse(Buffer.from(JSON.parse(initialCatalog).body, 'base64'));
+  const initialEntry = initialDocument.apps[0];
+  function publish(sequence, entry, revokedManifestDigests = []) {
+    return signAppDocument({ ...initialDocument, sequence, apps: [entry], revokedManifestDigests }, privateKey);
+  }
+  function version(version, source, capabilities = ['sample.read']) {
+    const manifest = signAppDocument({
+      schemaVersion: 1, type: 'app-package', id: initialEntry.id, version, minimumHostVersion: '0.1.0', hostApiVersion: 1,
+      capabilities, entry: { file: 'app.js', size: source.length, sha256: digest(source) },
+    }, privateKey);
+    const base = `${repo}app-${initialEntry.id}-v${version}`;
+    assets.set(`${base}/app-manifest.json`, manifest);
+    assets.set(`${base}/app.js`, source);
+    return { ...initialEntry, version, manifestSha256: digest(manifest) };
+  }
+  const invalidSignature = JSON.parse(initialCatalog);
+  invalidSignature.signature = (invalidSignature.signature.startsWith('A') ? 'B' : 'A') + invalidSignature.signature.slice(1);
+  let index = Buffer.from(JSON.stringify(invalidSignature));
+
+  for (const name of ['extension', 'scripts', 'package.json']) {
+    await cp(new URL(`../${name}`, import.meta.url), join(root, name), { recursive: true });
+  }
+  await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  execFileSync(process.execPath, ['scripts/build.mjs'], {
+    cwd: root,
+    env: { ...process.env, CORE_APP_PUBLIC_KEY_B64: publicKey.export({ format: 'der', type: 'spki' }).toString('base64') },
+  });
+  const extension = join(root, 'dist', 'AutoOAI');
+  context = await chromium.launchPersistentContext(join(root, 'profile'), {
+    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+    headless: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
+  });
+  let sandboxNetworkAttempts = 0;
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (url.startsWith('chrome-extension:')) return route.continue();
+    if (url.startsWith('https://example.invalid/')) sandboxNetworkAttempts++;
+    const body = url === indexUrl ? index : assets.get(url);
+    return body ? route.fulfill({ body, contentType: 'text/plain; charset=utf-8' }) : route.abort();
+  });
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const workspace = new URL('workspace.html', worker.url()).href;
+  const page = await context.newPage();
+  const browserErrors = [];
+  page.on('console', line => { if (line.type() === 'error') browserErrors.push(line.text()); });
+  page.setDefaultTimeout(9_000);
+  await page.goto(workspace);
+  await page.locator('#desktop-app-center').click();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const visible = text => page.getByText(text, { exact: true }).waitFor();
+  const refresh = () => button('刷新目录').click();
+  async function assertLocal(version) {
+    const data = await page.evaluate(async () => (await chrome.storage.local.get('autoOaiAppCatalogV1')).autoOaiAppCatalogV1);
+    assert.deepEqual(data?.apps.map(app => app.entry.version) ?? [], version ? [version] : []);
+  }
+
+  try {
+    await visible('应用签名验证失败。');
+    assert.equal(await button('安装').count(), 0);
+    index = initialCatalog;
+    await refresh();
+    await button('安装').click();
+    await visible('读取内置的合成测试数据');
+    await button('拒绝授权').click();
+    await visible('已拒绝授权，安装已取消。');
+    await assertLocal(null);
+    await button('安装').click();
+    await button('授权并安装').click();
+    await button('运行').click();
+    await visible('测试记录 A · 3 条');
+
+    const updatedSource = Buffer.from(initialSource.toString().replace('合成数据汇总', '更新后的合成数据'));
+    const updated = version('1.1.0', updatedSource);
+    index = publish(2, updated);
+    const updatedPath = `${repo}app-${updated.id}-v${updated.version}/app.js`;
+    assets.set(updatedPath, Buffer.alloc(updatedSource.length, 32));
+    await refresh();
+    await button('更新至 1.1.0').click();
+    await visible('应用脚本的大小或 SHA-256 校验失败。');
+    await assertLocal('1.0.0');
+    assets.set(updatedPath, updatedSource);
+    await button('更新至 1.1.0').click();
+    await button('授权并安装').click();
+    await button('运行').click();
+    await visible('更新后的合成数据');
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '0.1.0');
+    assert.equal(page.url(), workspace);
+
+    await button('停用').click();
+    await visible('已安装 1.1.0 · 已停用');
+    assert.ok(await button('运行').isDisabled());
+    await page.reload();
+    await page.locator('#desktop-app-center').click();
+    await visible('已安装 1.1.0 · 已停用');
+    await button('启用').click();
+    await visible('已安装 1.1.0 · 已启用');
+
+    const denied = version('1.2.0', initialSource, []);
+    index = publish(3, denied);
+    await refresh();
+    await button('更新至 1.2.0').click();
+    await button('确认安装').click();
+    await button('运行').click();
+    await visible('读取测试数据的权限已拒绝。');
+
+    index = publish(4, denied, [denied.manifestSha256]);
+    await refresh();
+    await visible('已安装 1.2.0 · 已撤销');
+    assert.ok(await button('运行').isDisabled());
+    index = publish(3, denied);
+    await refresh();
+    await visible('应用目录版本已回退，或同一序号包含不同内容。');
+
+    const isolationProbe = version('1.3.0', Buffer.from(`self.onmessage = async () => {
+      let blocked = false;
+      try { await fetch('https://example.invalid/sandbox-probe'); } catch { blocked = true; }
+      self.postMessage({ type: 'result', title: self.location.origin === 'null' && !globalThis.chrome?.runtime && blocked
+        ? '沙箱隔离验证通过' : '沙箱隔离异常', rows: [] });
+    };`), []);
+    index = publish(5, isolationProbe, [denied.manifestSha256]);
+    await refresh();
+    await button('更新至 1.3.0').click();
+    await button('确认安装').click();
+    await button('运行').click();
+    await visible('沙箱隔离验证通过');
+    assert.equal(sandboxNetworkAttempts, 0);
+
+    const loop = version('1.4.0', Buffer.from('self.onmessage = () => { while (true) {} };'), []);
+    index = publish(6, loop, [denied.manifestSha256]);
+    await refresh();
+    await button('更新至 1.4.0').click();
+    await button('确认安装').click();
+    await button('运行').click();
+    await button('刷新目录').click({ timeout: 3000 });
+    await visible('沙箱应用运行超时，已终止。');
+    assert.equal(await page.locator('iframe[title="应用沙箱"]').count(), 0);
+    await button('运行').click();
+    await page.locator('iframe[title="应用沙箱"]').waitFor({ state: 'attached' });
+    await button('停用').click();
+    await visible('应用运行已停止。');
+    assert.equal(await page.locator('iframe[title="应用沙箱"]').count(), 0);
+    await button('卸载').click();
+    await button('已安装').click();
+    await visible('暂无已安装应用。');
+    await assertLocal(null);
+  } catch (error) {
+    t.diagnostic(JSON.stringify(browserErrors));
+    t.diagnostic(await page.locator('.signed-app-center').innerText({ timeout: 1000 }).catch(() => '应用中心不可读'));
+    throw error;
+  }
+});
