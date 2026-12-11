@@ -9,6 +9,7 @@ export async function runSandboxApp(
   { app, capabilities, executable, expires }: Awaited<ReturnType<typeof authorizeLaunch>>, signal: AbortSignal,
 ): Promise<SampleResult> {
   if (executable.runtime !== 'javascript') throw new Error('此应用需要工作流运行时。');
+  const { source } = executable;
   const id = app.entry.id;
   signal.throwIfAborted();
   const session = createSandboxCapabilities(capabilities);
@@ -67,7 +68,7 @@ export async function runSandboxApp(
         }
         case 'result':
           if (typeof data.title !== 'string' || !data.title.trim() || data.title.length > 120 || !Array.isArray(data.rows)
-            || data.rows.length > 20 || !data.rows.every(row => typeof row === 'string' && row.length <= 200)) {
+            || data.rows.length > 20 || !Array.from(data.rows).every(row => typeof row === 'string' && row.length <= 200)) {
             throw new Error('应用返回了无效的测试结果。');
           }
           finish(undefined, { title: data.title, rows: data.rows });
@@ -85,9 +86,15 @@ export async function runSandboxApp(
     chrome.storage.onChanged.addListener(changed);
     channel.port1.onmessage = ({ data }) => { void handle(data).catch(finish); };
     channel.port1.onmessageerror = () => finish(new Error('无法读取沙箱消息。'));
-    iframe.addEventListener('load', () => {
-      if (!done) iframe.contentWindow.postMessage({ type: 'run-app', source: executable.source }, '*', [channel.port2]);
-    }, { once: true });
+    async function start() {
+      if (done) return;
+      const state = current(await installedApps());
+      if (done) return;
+      if (!state || Date.now() >= expires) throw stopError();
+      iframe.contentWindow.postMessage({ type: 'run-app', source }, '*', [channel.port2]);
+    }
+
+    iframe.addEventListener('load', () => { void start().catch(finish); }, { once: true });
     iframe.src = chrome.runtime.getURL('app-sandbox.html');
     document.body.append(iframe);
   });

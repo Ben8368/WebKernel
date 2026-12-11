@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLocationController } from '../extension/location-check/controller.ts';
-import { emptyJob, migrateLegacy } from '../extension/location-check/state.ts';
+import { reconnectChat } from '../extension/location-check/sites.ts';
+import { defaults, emptyJob, migrateLegacy } from '../extension/location-check/state.ts';
 import { readLocationDefinition } from '../extension/location-check/definition.ts';
 import { exportCSV } from '../extension/lib/workflow-data.ts';
 
@@ -48,7 +49,7 @@ function fixture(overrides = {}) {
     findCovers: async () => Array.from({ length: 5 }, () => ({})),
     resolveSearchDriver: async () => undefined,
     readImage: async () => ({}),
-    openChat: async () => chat,
+    openChat: async () => ({ chat, release: async () => {}, stopTracking: () => {} }),
     getCorePrompt: async (_place, token, expected) => { assert.deepEqual(expected, core); return token; },
     prepareChat: async () => {},
     sendChat: async () => {},
@@ -75,6 +76,33 @@ test('migration retains settings, original tokens and exportable history and fla
   assert.equal(queue.settings.delay, 15);
   assert.equal(queue.settings.composer, '.legacy');
   assert.match(exportCSV(queue.jobs), /保留的视觉依据/);
+});
+
+test('legacy recovery binds only the original task token in the live chat document', async t => {
+  const legacy = { ...emptyJob('one', '旧地点'), aiTab: 4, aiUrl: chat.url, token: 'LC01234567890123456789' };
+  const url = `${origin}/chat/legacy`;
+  const expected = { ...chat, url };
+  const originalChrome = globalThis.chrome;
+  t.after(() => { globalThis.chrome = originalChrome; });
+  let reply = { url, text: legacy.token };
+  globalThis.chrome = {
+    scripting: { async executeScript({ target, args }) {
+      assert.equal(target.tabId, legacy.aiTab);
+      if (!args.length) return [{ frameId: 0, documentId: chat.documentId, result: url }];
+      assert.deepEqual(target.documentIds, [chat.documentId]);
+      assert.equal(args[0], 'reply');
+      assert.equal(args[2].token, legacy.token);
+      return [{ frameId: 0, result: reply }];
+    } },
+  };
+  const signal = new AbortController().signal;
+  assert.deepEqual(await reconnectChat(legacy, signal, defaults), expected);
+  reply = { url, text: '其他任务' };
+  await assert.rejects(reconnectChat(legacy, signal, defaults), /没有原任务编号/);
+  reply = { url, text: legacy.token, composerText: legacy.token };
+  await assert.rejects(reconnectChat(legacy, signal, defaults), /没有原任务编号/);
+  reply = { url: `${origin}/chat/other`, text: legacy.token };
+  await assert.rejects(reconnectChat(legacy, signal, defaults), /已离开原核验会话/);
 });
 
 test('completed results do not exhaust the location queue, but retry and recovery jobs still use capacity', async () => {
@@ -105,6 +133,14 @@ test('a single background run finishes without a workspace and persists intent b
   const services = fixture({
     prepareChat: async () => { checkpoints.push((await store.load()).jobs[0].phase); },
     sendChat: async () => { checkpoints.push((await store.load()).jobs[0].phase); },
+    openChat: async () => ({
+      chat,
+      release: async address => {
+        const [job] = (await store.load()).jobs;
+        checkpoints.push([job.status, address]);
+      },
+      stopTracking: () => {},
+    }),
   });
   const controller = createLocationController(store, async () => {}, services);
   await controller.command({ type: 'add', places: ['测试地点', '测试地点'] });
@@ -112,7 +148,7 @@ test('a single background run finishes without a workspace and persists intent b
   assert.equal(starts.filter(result => result.status === 'fulfilled').length, 1);
   // The requesting window has no ongoing connection to the executor.
   await controller.kick();
-  assert.deepEqual(checkpoints, ['uploading', 'sending']);
+  assert.deepEqual(checkpoints, ['uploading', 'sending', ['done', `${origin}/chat/fixture`]]);
   const reopened = createLocationController(store, async () => {}, services);
   const { jobs, active } = await reopened.command({ type: 'read' });
   assert.equal(active, null);
@@ -188,23 +224,63 @@ test('a failed send checkpoint blocks the click and a lost click response blocks
 });
 
 test('pausing during upload leaves a review checkpoint and cannot reach send', async () => {
-  const store = stored({ ...migrateLegacy(), jobs: [emptyJob('one', '暂停地点')] });
+  let failPause = true;
+  const store = stored({ ...migrateLegacy(), jobs: [emptyJob('one', '暂停地点')] }, next => {
+    if (failPause && !next.active) throw new Error('暂停写入失败');
+  });
   let finishUpload;
   const uploadFinished = new Promise(resolve => { finishUpload = resolve; });
   let markUploading;
   const uploading = new Promise(resolve => { markUploading = resolve; });
+  let uploadSignal;
+  let sends = 0;
   const services = fixture({
-    prepareChat: async () => { markUploading(); await uploadFinished; },
-    sendChat: async () => assert.fail('a paused upload reached send'),
+    prepareChat: async (_chat, _settings, _files, _prompt, _token, signal) => {
+      uploadSignal = signal;
+      markUploading();
+      await uploadFinished;
+    },
+    sendChat: async () => { sends++; },
   });
   const controller = createLocationController(store, async () => {}, services);
   await controller.command({ type: 'start', consent: true });
   await uploading;
+  await assert.rejects(controller.command({ type: 'pause' }), /暂停写入失败/);
+  assert.equal(uploadSignal.aborted, false);
+  assert.equal((await store.load()).jobs[0].status, 'running');
+  failPause = false;
   await controller.command({ type: 'pause' });
+  assert.equal((await store.load()).jobs[0].status, 'review');
+  assert.equal(uploadSignal.aborted, true);
   finishUpload();
   await controller.kick();
   const { jobs, active } = await store.load();
   assert.equal(active, null);
   assert.equal(jobs[0].status, 'review');
   assert.equal(jobs[0].phase, 'uploading');
+  assert.equal(sends, 0);
+});
+
+test('a second completion does not replace an unsaved result from another job', async () => {
+  const jobs = ['one', 'two'].map(id => ({
+    ...emptyJob(id, id), status: 'uncertain', phase: 'reply', chat, core,
+    token: id === 'one' ? 'LC01234567890123456789' : 'LC98765432109876543210',
+  }));
+  let diskError = true;
+  const store = stored({ ...migrateLegacy(), jobs }, next => {
+    if (diskError && next.jobs[0].status === 'done') throw new Error('结果写入失败');
+  });
+  const controller = createLocationController(store, async () => {}, fixture());
+  for (const job of jobs) {
+    await controller.command({ type: 'recover', id: job.id });
+    await controller.kick();
+  }
+  const before = await store.load();
+  assert.deepEqual(before.jobs.map(job => job.status), ['uncertain', 'done']);
+  const buffered = await controller.command({ type: 'read' });
+  assert.equal(buffered.jobs[0].status, 'historical');
+  assert.deepEqual(buffered.jobs[0].results, results);
+  diskError = false;
+  await controller.command({ type: 'read' });
+  assert.deepEqual((await store.load()).jobs.map(job => job.results), [results, results]);
 });

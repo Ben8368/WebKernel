@@ -31,6 +31,7 @@ export type Job = {
   error: string;
   token: string;
   aiUrl: string;
+  aiTab?: number | null;
   chat?: Chat;
   core?: CoreIdentity;
   application?: AppIdentity;

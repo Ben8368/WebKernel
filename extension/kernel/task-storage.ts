@@ -6,20 +6,25 @@ export function openTaskStore<State>(databaseName: string, migrate: () => Promis
   let opened: Promise<IDBDatabase> | undefined;
 
   function database() {
-    opened ??= new Promise<IDBDatabase>((resolve, reject) => {
+    if (opened) return opened;
+    function invalidate() {
+      if (opened === connection) opened = undefined;
+    }
+    const connection = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(databaseName, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(storeName);
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => { db.close(); opened = undefined; };
+        db.onclose = invalidate;
+        db.onversionchange = () => { db.close(); invalidate(); };
         resolve(db);
       };
       request.onerror = () => reject(request.error);
     }).catch(error => {
-      opened = undefined;
+      invalidate();
       throw error;
     });
-    return opened;
+    return opened = connection;
   }
 
   async function save(state: State) {

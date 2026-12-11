@@ -27,7 +27,7 @@
 ## 授权与 fail closed
 
 - 每次调用 Core（任务开始的 `assertCoreReady`、生成提示词、解析回复）都会重新读取运行配置并检查：`enabled`、最低扩展版本、`releaseWindows[version]` 与本构建 `releasedAt` 一致、`expiresAt` 恰为其后 30 天、`buildId` 未被撤销、Core 版本不低于 `minimumCoreVersion`。
-- 授权检查点保持在任务开始、上传前和发送前。任何网络、配置、签名、哈希、版本错误都停止发送并暂停任务，已有结果保留，可查看和导出。
+- 授权检查点保持在任务开始、上传前和发送前。任何网络、配置、签名、哈希、版本错误都停止发送并暂停任务，已有结果保留在任务存储中。
 - 不要增加缓存或降级路径来绕过上述检查；运行时缓存仅以 Wasm SHA-256 复用实例。
 - 客户端授权不是 DRM，文档和提示中不要宣称能防止用户修改扩展。
 
@@ -45,7 +45,7 @@
 - 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `AutoOAI-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
 - Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
-- 未签名的开发构建可用于操作工作台、导入与导出本机任务。实际网站核验使用已登记且租期有效的签名发布构建。
+- 未签名的开发构建可用于操作工作台。后台网站核验使用已登记且租期有效的签名发布构建。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
 ## 检查命令

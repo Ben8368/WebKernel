@@ -201,8 +201,9 @@ taskServices.readChat = async (...args) => {
     const token = args[2];
     const count = (await chrome.storage.session.get(token))[token] || 0;
     await chrome.storage.session.set({ [token]: count + 1 });
+    return response;
   }
-  return response;
+  return { ...response, text: '回复尚未生成' };
 };
 ` + await readFile(backgroundPath, 'utf8'));
   execFileSync(process.execPath, ['scripts/build.mjs', '--release'], {
@@ -343,11 +344,16 @@ taskServices.readChat = async (...args) => {
     assert.deepEqual(fresh.core, old.core);
     assert.deepEqual(fresh.searchDriver, secondDriver);
     const newTab = await sentFrom(fresh);
-    await newTab.evaluate(token => window.seedReply(token), fresh.token);
+    const closed = newTab.waitForEvent('close', { timeout: 10_000 });
+    const sends = await newTab.evaluate(token => {
+      window.seedReply(token);
+      return JSON.parse(localStorage.getItem('sends'));
+    }, fresh.token);
     const done = await waitJob(newPlace, job => job.status === 'done');
     assert.equal(done.results.length, 5);
     assert.equal(await readCount(done), v2Definition.workflow.stableReplyReads);
-    assert.deepEqual(await newTab.evaluate(() => JSON.parse(localStorage.getItem('sends'))), [
+    await closed;
+    assert.deepEqual(sends, [
       { token: old.token, attachments: 5 }, { token: fresh.token, attachments: 5 },
     ]);
   } catch (error) {

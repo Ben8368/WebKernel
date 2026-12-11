@@ -141,18 +141,63 @@ export async function readImage(cover: Cover, index: number, signal: AbortSignal
   return { name: `image_${index + 1}.${imageExtensions[blob.type]}`, type: blob.type, base64: btoa(parts.join('')) };
 }
 
-export async function openChat(settings: Settings, signal: AbortSignal): Promise<Chat> {
-  const { id } = await browserTabs.open({ url: AI_URL, active: false });
-  await loadedTab(id, new URL(AI_URL).origin, signal);
-  const chat = await bindChat(id);
-  if (conversationUrl(chat.url)) throw new Error('豆包打开了已有会话，请检查后重试。');
-  await waitFor(async () => {
-    const state = await useChat(chat, settings, 'inspect');
-    if (!state.ready) return { reason: state.reason };
-    if (state.count || state.draft?.trim()) throw new Error('豆包新聊天不为空，已保护现有草稿。');
-    return { value: true };
-  }, Date.now() + 35_000, '豆包输入区', signal);
-  return chat;
+export async function openChat(settings: Settings, signal: AbortSignal) {
+  const { id, active } = await browserTabs.open({ url: AI_URL, active: false });
+  let owned = !active;
+  let firstConversation: string;
+  function activated({ tabId }: chrome.tabs.OnActivatedInfo) {
+    if (tabId === id) owned = false;
+  }
+  function updated(tabId: number, change: chrome.tabs.OnUpdatedInfo) {
+    if (tabId !== id || !owned) return;
+    if (change.pinned) owned = false;
+    if (!change.url) return;
+    const address = conversationUrl(change.url);
+    if (address) {
+      firstConversation ??= address;
+      if (address !== firstConversation) owned = false;
+    } else if (firstConversation || change.url !== AI_URL) {
+      owned = false;
+    }
+  }
+  function stopTracking() {
+    chrome.tabs.onActivated.removeListener(activated);
+    chrome.tabs.onUpdated.removeListener(updated);
+  }
+  chrome.tabs.onActivated.addListener(activated);
+  chrome.tabs.onUpdated.addListener(updated);
+
+  try {
+    const tab = await loadedTab(id, new URL(AI_URL).origin, signal);
+    if (tab.active || tab.pinned) owned = false;
+    const chat = await bindChat(id);
+    if (conversationUrl(chat.url)) throw new Error('豆包打开了已有会话，请检查后重试。');
+    await waitFor(async () => {
+      const state = await useChat(chat, settings, 'inspect');
+      if (!state.ready) return { reason: state.reason };
+      if (state.count || state.draft?.trim()) throw new Error('豆包新聊天不为空，已保护现有草稿。');
+      return { value: true };
+    }, Date.now() + 35_000, '豆包输入区', signal);
+    return {
+      chat, stopTracking,
+      async release(address: string) {
+        if (!owned || !conversationUrl(address)) return;
+        try {
+          const current = await bindChat(id);
+          const tab = await browserTabs.get(id);
+          if (owned && current.documentId === chat.documentId && conversationUrl(current.url) === address
+            && tab.url === current.url && (!tab.pendingUrl || tab.pendingUrl === tab.url) && !tab.active && !tab.pinned) {
+            await browserTabs.close(id);
+          }
+        } catch {
+          // A closed, changed or inaccessible tab no longer needs cleanup.
+        }
+      },
+    };
+  } catch (error) {
+    stopTracking();
+    throw error;
+  }
 }
 
 export async function prepareChat(chat: Chat, settings: Settings, files: ImageFile[], prompt: string, token: string, signal: AbortSignal) {
@@ -181,13 +226,24 @@ export async function sendChat(chat: Chat, settings: Settings, token: string, pr
   if (!result.clicked) throw new Error('发送状态不明确。');
 }
 
-export async function reconnectChat(job: Job, signal: AbortSignal): Promise<Chat> {
+export async function reconnectChat(job: Job, signal: AbortSignal, settings: Settings): Promise<Chat> {
   const address = conversationUrl(job.aiUrl);
   if (job.chat) {
     try {
       const current = await bindChat(job.chat.tabId);
       if (current.documentId === job.chat.documentId && (!address || conversationUrl(current.url) === address)) return current;
     } catch { }
+  }
+  if (!job.chat && !address && job.aiUrl === AI_URL && Number.isInteger(job.aiTab) && job.aiTab > 0) {
+    signal.throwIfAborted();
+    const chat = await bindChat(job.aiTab);
+    const original = conversationUrl(chat.url);
+    if (original) {
+      const reply = await readChat(chat, settings, job.token, original);
+      signal.throwIfAborted();
+      if (reply.text?.includes(job.token) && !reply.composerText?.includes(job.token)) return chat;
+    }
+    throw new Error('旧核验标签页没有原任务编号对应的会话。');
   }
   if (!address) throw new Error('原会话标签已关闭或已导航，且没有可核对的会话地址。');
   signal.throwIfAborted();
@@ -200,7 +256,7 @@ export async function reconnectChat(job: Job, signal: AbortSignal): Promise<Chat
 
 export async function readChat(chat: Chat, settings: Settings, token: string, originalUrl: string) {
   const result = await useChat(chat, settings, 'reply', { token });
-  const address = conversationUrl(originalUrl);
+  const address = conversationUrl(originalUrl) ?? conversationUrl(chat.url);
   if (address && conversationUrl(result.url) !== address) throw new Error('豆包已离开原核验会话。');
   return result;
 }

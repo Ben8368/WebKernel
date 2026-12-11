@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LineIcon } from 'auto-oai-src/shared/LineIcon';
 import {
   appStorageKey, authorizeLaunch, installApp, installedApps, prepareApp, refreshCatalog, setAppState,
@@ -23,12 +23,37 @@ export default function AppCenter() {
   const [output, setOutput] = useState<SampleResult>();
   const controller = useRef<AbortController | null>(null);
   const changing = useRef(false);
+  const consentButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const consentTrigger = useRef<{ button: HTMLButtonElement; card: Element | null }>(null);
 
   async function refresh() {
     setCatalogError('');
-    try { setCatalog(await refreshCatalog()); }
+    try {
+      const latest = await refreshCatalog();
+      setCatalog(latest);
+      setCandidate(previous => {
+        if (!previous) return;
+        const { id, manifestSha256 } = previous.artifact.entry;
+        if (!latest.revokedManifestDigests.includes(manifestSha256)
+          && latest.apps.some(entry => entry.id === id && entry.manifestSha256 === manifestSha256)) return previous;
+      });
+    }
     catch (error) { setCatalog(undefined); setCatalogError(message(error)); }
   }
+
+  useLayoutEffect(() => {
+    if (busy) return;
+    if (candidate) {
+      consentButton.current?.focus();
+    } else if (consentTrigger.current) {
+      const { button, card } = consentTrigger.current;
+      consentTrigger.current = null;
+      const cardAction = card?.isConnected ? card.querySelector<HTMLButtonElement>('button:not(:disabled)') : null;
+      const target = button.isConnected && !button.disabled ? button : cardAction ?? refreshButton.current;
+      target?.focus();
+    }
+  }, [busy, candidate]);
 
   async function perform(action: () => Promise<void>) {
     if (changing.current) return;
@@ -94,7 +119,7 @@ export default function AppCenter() {
     <section className="app-preview-content" aria-label="Core 应用目录">
       <header className="signed-app-toolbar">
         <strong>{onlyInstalled ? '已安装应用' : 'Core 应用目录'}</strong>
-        <button className="app-tool-button" type="button" disabled={busy} onClick={() => void perform(refresh)}>刷新目录</button>
+        <button ref={refreshButton} className="app-tool-button" type="button" disabled={busy} onClick={() => void perform(refresh)}>刷新目录</button>
       </header>
       {catalogError && <p role="alert" className="signed-app-error">{catalogError}</p>}
       {feedback && <p role="status" className="signed-app-feedback">{feedback}</p>}
@@ -109,7 +134,7 @@ export default function AppCenter() {
             setOutput(undefined);
             setFeedback('应用版本安装成功。');
           })}>{candidate.capabilities.length ? '授权并安装' : '确认安装'}</button>
-          <button type="button" className="app-tool-button" disabled={busy} onClick={() => {
+          <button ref={consentButton} type="button" className="app-tool-button" disabled={busy} onClick={() => {
             setCandidate(undefined);
             setFeedback('已拒绝授权，安装已取消。');
           }}>拒绝授权</button>
@@ -131,7 +156,14 @@ export default function AppCenter() {
             <p>{entry.description}</p>
             <div className="signed-app-actions">
               {offer && <button className="app-tool-button" type="button" disabled={busy || !!candidate}
-                onClick={() => void perform(async () => setCandidate(await prepareApp(available)))}>{local ? `更新至 ${available.version}` : '安装'}</button>}
+                onClick={event => {
+                  const button = event.currentTarget;
+                  void perform(async () => {
+                    const next = await prepareApp(available);
+                    consentTrigger.current = { button, card: button.closest('li') };
+                    setCandidate(next);
+                  });
+                }}>{local ? `更新至 ${available.version}` : '安装'}</button>}
               {local && <>
                 <button className="app-tool-button" type="button" disabled={busy || !!running || !local.enabled || revoked || !!catalogError}
                   onClick={() => void launch(local.entry)}>运行</button>

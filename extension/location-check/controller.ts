@@ -7,9 +7,10 @@ import { type QueueStore } from './store';
 
 const paused = () => new Error('用户已暂停核验。');
 const maxUnfinishedJobs = 500;
+const resultKey = ({ id, token }: Job) => JSON.stringify([id, token]);
 
 export function createLocationController(store: QueueStore, schedule: (active: boolean) => Promise<void>, services: TaskServices = taskServices) {
-  let unsavedResult: Job | undefined;
+  const unsavedResults = new Map<string, Job>();
   const runtime = createTaskRuntime({ load: () => store.load(), save: saveQueue }, processRun,
     error => console.warn('地点核验任务暂时无法推进', error));
   const { serialize, update, kick } = runtime;
@@ -63,7 +64,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
 
       async function checkpoint(patch: Partial<Job>, artifact?: Artifact) {
         signal.throwIfAborted();
-        if (patch.status === 'done') unsavedResult = { ...job, ...patch };
+        if (patch.status === 'done') unsavedResults.set(resultKey(job), { ...job, ...patch });
         await update(state => {
           if (state.active?.id !== run.id) throw paused();
           const item = state.jobs.find(item => item.id === job.id);
@@ -78,7 +79,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
           }
         });
         Object.assign(job, patch);
-        if (patch.status === 'done') unsavedResult = undefined;
+        if (patch.status === 'done') unsavedResults.delete(resultKey(job));
       }
 
       try {
@@ -107,16 +108,17 @@ export function createLocationController(store: QueueStore, schedule: (active: b
   }
 
   function recordFailure(run: Run, job: Job, error: unknown) {
-    return update(queue => {
+    return serialize(async () => {
+      const queue = await store.load();
+      if (queue.active?.id !== run.id) return;
       const item = queue.jobs.find(item => item.id === job.id);
       if (item?.status === 'running') {
         item.status = interruptedStatus(item.phase);
         item.error = error instanceof Error ? error.message : String(error);
       }
-      if (queue.active?.id === run.id) {
-        queue.active = null;
-        queue.nextAt = 0;
-      }
+      queue.active = null;
+      queue.nextAt = 0;
+      await saveQueue(queue);
     });
   }
 
@@ -124,27 +126,37 @@ export function createLocationController(store: QueueStore, schedule: (active: b
     return serialize(async () => {
       const queue = await store.load();
       async function readOnly() {
-        const result = unsavedResult;
-        if (result) {
-          const index = queue.jobs.findIndex(job => job.id === result.id && job.token === result.token);
-          const original = queue.jobs[index];
-          if (original?.status === 'uncertain') {
-            queue.jobs[index] = result;
-            try { await saveQueue(queue); unsavedResult = undefined; }
-            catch { queue.jobs[index] = original; }
-          }
-          if (unsavedResult && index >= 0) {
-            queue.jobs[index] = { ...result, status: 'historical', error: '结果暂存于内存，请导出。' };
+        if (!unsavedResults.size) return queue;
+        const jobs = queue.jobs.map(job => job.status === 'uncertain' ? unsavedResults.get(resultKey(job)) ?? job : job);
+        if (jobs.some((job, index) => job !== queue.jobs[index])) {
+          const completed = { ...queue, jobs };
+          try {
+            await saveQueue(completed);
+            for (const job of completed.jobs) {
+              if (job.status === 'done') unsavedResults.delete(resultKey(job));
+            }
+            queue.jobs = completed.jobs;
+            queue.appArtifacts = completed.appArtifacts;
+          } catch {
+            // Keep the buffered results available if storage is still failing.
           }
         }
+        queue.jobs = queue.jobs.map(job => {
+          if (job.status === 'done') return job;
+          const result = unsavedResults.get(resultKey(job));
+          return result ? { ...result, status: 'historical', error: '结果暂存于内存，请导出。' } : job;
+        });
         return queue;
       }
       if (message.type === 'read') return readOnly();
       if (message.type === 'pause') {
         queue.active = null;
         queue.nextAt = 0;
-        runtime.pause(paused());
+        for (const job of queue.jobs.filter(job => job.status === 'running')) {
+          Object.assign(job, { status: interruptedStatus(job.phase), error: paused().message });
+        }
         await saveQueue(queue);
+        runtime.pause(paused());
         await schedule(false);
         return queue;
       }

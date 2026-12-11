@@ -54,6 +54,16 @@ test("release metadata is tied to the published release and is stable when rebui
     release: { id: 42, draft: false, prerelease: false, tag_name: `v${packageJson.version}`, published_at: copy.releasedAt },
   });
   const args = ["scripts/build.mjs", "--release"];
+  for (const name of ["CORE_DRIVER_PUBLIC_KEY_B64", "CORE_APP_ROTATION_PUBLIC_KEY_B64"]) {
+    const env = {
+      ...copy.env,
+      [name]: copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64,
+      CHROME_EXTENSION_PUBLIC_KEY_B64: copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64 + "\n",
+    };
+    const reused = run({ ...copy, env }, args);
+    assert.equal(reused.status, 1);
+    assert.match(reused.stderr, /key must be separate/);
+  }
   const result = run(copy, args);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /发布时间 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 香港时间 \(UTC\+8\)/);
