@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useActiveDownloads } from 'unas-src/platform/browser/useActiveDownloads'
 import { readBrowserSystemMetrics, readSystemDetails } from 'unas-src/platform/system/systemMetrics'
 import { useVisibilityPolling } from 'unas-src/shared/hooks/useVisibilityPolling'
 
@@ -14,6 +15,8 @@ export function RightPanel() {
   const [system, setSystem] = useState<Awaited<ReturnType<typeof readBrowserSystemMetrics>>>()
   const [details, setDetails] = useState<Awaited<ReturnType<typeof readSystemDetails>>>()
   const [error, setError] = useState('')
+  const sampleInterval = isOpen ? 1000 : 5000
+  const downloads = useActiveDownloads(sampleInterval)
 
   useVisibilityPolling(async signal => {
     try {
@@ -25,7 +28,7 @@ export function RightPanel() {
     } catch {
       if (!signal.aborted) setError('无法读取系统指标。')
     }
-  }, isOpen ? 1000 : 5000)
+  }, sampleInterval)
 
   useVisibilityPolling(async signal => {
     const result = await readSystemDetails()
@@ -37,6 +40,10 @@ export function RightPanel() {
     : '不可用'
   const health = healthScore(system?.cpuPercent, system?.memoryPercent)
   const uptime = system ? formatCompactUptime(system.uptimeSeconds) : '等待采样'
+  const paused = downloads.items?.filter(item => item.paused).length
+  const running = downloads.items && downloads.items.length - (paused ?? 0)
+  const uptimeMinutes = system && Math.floor(system.uptimeSeconds / 60)
+  const shortUptime = !error && uptimeMinutes !== undefined ? `${uptimeMinutes} 分` : '—'
 
   return (
     <aside className="mt-right-panel" aria-label="运行状态" data-collapsed={!isOpen || undefined}>
@@ -47,9 +54,19 @@ export function RightPanel() {
             <path d="M3 5h18M3 10h16M3 15h8" />
             <circle cx="17" cy="16" r="3" />
           </svg>
-          : <span className="rp-compact-metrics" role="group" aria-label="系统指标">
-            <span>CPU</span><strong>{formatPercent(error ? undefined : system?.cpuPercent)}</strong>
-            <span title="内存">RAM</span><strong>{formatPercent(error ? undefined : system?.memoryPercent)}</strong>
+          : <span className="rp-compact-metrics" role="group" aria-label="系统和任务指标">
+            <span className="rp-compact-group rp-compact-tasks">
+              <span>下载中</span><strong>{running ?? '—'}</strong>
+              <span>已暂停</span><strong>{paused ?? '—'}</strong>
+            </span>
+            <span className="rp-compact-group">
+              <span>运行</span><strong title={uptime}>{shortUptime}</strong>
+              <span>资源</span><strong title={healthStatus(health)}>{error ? '—' : (health ?? '—')}</strong>
+            </span>
+            <span className="rp-compact-group">
+              <span>CPU</span><strong>{formatPercent(error ? undefined : system?.cpuPercent)}</strong>
+              <span title="内存">RAM</span><strong>{formatPercent(error ? undefined : system?.memoryPercent)}</strong>
+            </span>
           </span>}
         <svg className="rp-panel-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="m7 11 5-5 5 5M7 17l5-5 5 5" />
@@ -87,7 +104,7 @@ export function RightPanel() {
           </div>
         </section>
 
-        <DownloadTasks visible={isOpen} />
+        <DownloadTasks {...downloads} />
       </div>
     </aside>
   )

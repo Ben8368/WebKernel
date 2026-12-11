@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useVisibilityPolling } from 'unas-src/shared/hooks/useVisibilityPolling'
 import { listActiveDownloads } from './browserDownloads'
 
-export function useActiveDownloads(enabled = true) {
+export function useActiveDownloads(intervalMs = 1000) {
   const [snapshot, setSnapshot] = useState<{ items?: chrome.downloads.DownloadItem[]; error?: string }>({})
   useVisibilityPolling(async signal => {
     try {
@@ -11,6 +11,6 @@ export function useActiveDownloads(enabled = true) {
     } catch {
       if (!signal.aborted) setSnapshot({ error: '无法读取 Chrome 下载状态。' })
     }
-  }, 1000, enabled)
+  }, intervalMs)
   return snapshot
 }

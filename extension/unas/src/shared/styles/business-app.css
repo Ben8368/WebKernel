@@ -1,4 +1,4 @@
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher']) {
+.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) {
   --window-text: #111;
   --window-text-muted: #363636;
   --window-surface: #f1f1f1;
@@ -10,18 +10,18 @@
   --app-window-control-gap: 4px;
   --app-window-radius: 16px;
   background: var(--window-surface);
-  border-color: #dedede;
+  border: 0;
   backdrop-filter: none;
   color-scheme: light;
 }
 
-.mt-window.mt-window--active:is([data-app-id='workspace-settings'], [data-app-id='fetcher']) {
-  border-color: #287cff;
+.mt-window[data-app-id='app-center'] {
+  --window-surface: #ebedf0;
 }
 
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'])::after { display: none; }
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher']) .mt-window-header { border: 0; }
-.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher']) .mt-window-body { container-type: inline-size; }
+.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center'])::after { display: none; }
+.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) .mt-window-header { border: 0; }
+.mt-window:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) .mt-window-body { container-type: inline-size; }
 
 .app-preview {
   --app-preview-blue: #1762d4;
@@ -202,6 +202,34 @@
 .download-preview-rate:nth-child(2) svg, .download-preview-details { color: var(--app-preview-blue); }
 .download-preview-details { margin-left: auto; }
 
+.store-preview {
+  --store-content: #f5f7fa;
+  --app-preview-blue: #0064ff;
+  --app-preview-line: #d7dbe0;
+  padding-right: 0;
+}
+.store-preview .app-preview-content,
+.store-preview .app-preview-nav-item[aria-current],
+.store-preview .app-search { background: var(--store-content); }
+.store-preview .app-search {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 12px;
+}
+.store-preview-footer { padding-top: 2px; border-top: 1px solid var(--app-preview-line); }
+.store-preview-footer .app-side-footer { min-height: 36px; }
+.store-preview-empty { gap: 16px; }
+.store-preview-empty img { max-width: 100%; height: auto; }
+.store-preview-empty .app-tool-button {
+  min-height: 36px;
+  padding: 0 16px;
+  background: var(--app-preview-blue);
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 600;
+}
+
 @container (max-width: 920px) {
   .app-preview { grid-template-columns: minmax(120px, 22%) minmax(0, 1fr); }
   .app-preview-toolbar { padding: 12px; gap: 10px; }
@@ -225,6 +253,6 @@
 }
 
 @media (forced-colors: active) {
-  .mt-window.mt-window--active:is([data-app-id='workspace-settings'], [data-app-id='fetcher']) { border-color: Highlight; }
+  .mt-window.mt-window--active:is([data-app-id='workspace-settings'], [data-app-id='fetcher'], [data-app-id='app-center']) { border: 1px solid Highlight; }
   .app-preview-nav-item[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; }
 }

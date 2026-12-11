@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { cancelBrowserDownload, downloadName, downloadProgress } from 'unas-src/platform/browser/browserDownloads'
-import { useActiveDownloads } from 'unas-src/platform/browser/useActiveDownloads'
 
-export function DownloadTasks({ visible }: { visible: boolean }) {
-  const { items, error } = useActiveDownloads(visible)
+export function DownloadTasks({ items, error }: { items?: chrome.downloads.DownloadItem[]; error?: string }) {
   const [actionError, setActionError] = useState('')
 
   return (

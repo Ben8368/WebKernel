@@ -8,6 +8,12 @@ export const appRegistry = [
     component: lazy(() => import('unas-src/features/workspace-settings/WorkspaceSettingsApp')),
   },
   {
+    id: 'app-center',
+    title: '应用中心',
+    icon: '/static/app/icons/default/store.png',
+    component: lazy(() => import('unas-src/features/app-center/AppCenter')),
+  },
+  {
     id: 'fetcher',
     title: '下载',
     icon: '/static/app/icons/default/download.png',
