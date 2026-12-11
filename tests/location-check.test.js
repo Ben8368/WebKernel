@@ -77,6 +77,28 @@ test('migration retains settings, original tokens and exportable history and fla
   assert.match(exportCSV(queue.jobs), /保留的视觉依据/);
 });
 
+test('completed results do not exhaust the location queue, but retry and recovery jobs still use capacity', async () => {
+  const completed = Array.from({ length: 500 }, (_, index) => ({
+    ...emptyJob(`done-${index}`, `已完成地点 ${index}`), status: 'done', results,
+  }));
+  const needsAttention = ['failed', 'review', 'uncertain'].map(status => ({
+    ...emptyJob(status, status), status,
+  }));
+  const store = stored({ ...migrateLegacy(), jobs: [...completed, ...needsAttention] });
+  const controller = createLocationController(store, async () => {}, fixture());
+  const places = Array.from({ length: 497 }, (_, index) => `新地点 ${index}`);
+  const added = await controller.command({ type: 'add', places: [...places, ' 已完成地点 0 ', places[0]] });
+  assert.deepEqual(added.jobs.slice(0, 500), completed);
+  assert.deepEqual(added.jobs.slice(500, 503), needsAttention);
+  assert.deepEqual(added.jobs.slice(503).map(job => job.place), places);
+  assert.match(exportCSV(added.jobs), /保留的视觉依据/);
+
+  const reopened = createLocationController(store, async () => {}, fixture());
+  assert.deepEqual(await reopened.command({ type: 'add', places: [places[0]] }), added);
+  await assert.rejects(reopened.command({ type: 'add', places: ['超出上限的地点'] }), /未结任务最多 500 个地点/);
+  assert.deepEqual(await reopened.command({ type: 'read' }), added);
+});
+
 test('a single background run finishes without a workspace and persists intent before either site effect', async () => {
   const store = stored(migrateLegacy());
   const checkpoints = [];
