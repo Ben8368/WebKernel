@@ -17,7 +17,12 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 1. 在 GitHub Releases 下载 `WebVPS-v<版本>.zip`，解压到固定目录。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 3. 固定「WebVPS」，点击扩展图标打开独立工作台。
-4. 更新时把新版本解压覆盖到原目录，再在扩展管理页点击「重新加载」，以保留扩展 ID 和本机任务记录。
+
+### 从 AutoOAI 或旧版 WebVPS 更新
+
+1. 将签名 ZIP 解压到临时目录，确认新版的 `manifest.json` 位于其中的 `WebVPS/` 内。
+2. 在 `chrome://extensions/` 打开现有扩展的「详细信息」，确认当初加载的目录。保留该目录原有的路径和名称（旧版通常为 `AutoOAI/`），用新版 `WebVPS/` **里面的文件和子目录**替换该目录的内容。确认新版 `manifest.json` 直接位于原目录下。
+3. 在原扩展卡片点击「重新加载」，确认名称为 WebVPS，版本与 ZIP 一致。原地重新加载会保留扩展 ID、浏览器本机任务记录和应用安装状态。操作期间请保留扩展卡片，卸载扩展会清除相应的浏览器存储。
 
 ## 使用
 
@@ -59,13 +64,13 @@ npm run build
 
 构建结果在 `dist/WebVPS/`，可在 Chrome 开发者模式中加载并操作工作台。
 
-与 Core 的契约测试需要本地 Core 仓库，先在 Core 中执行 `cargo build --locked --release --target wasm32-unknown-unknown`，再运行：
+契约和 Chromium 回归默认使用 `vendor/WebOS` 中固定的 WebOS 版本。先在 WebKernel 根目录构建 `webos.wasm` 并运行契约测试。
 
 ```powershell
-$env:CORE_WORKSPACE = '..\oai-ads-workflow-core'
+cargo build --manifest-path vendor/WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 
-应用中心的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。`CORE_WORKSPACE` 默认指向相邻的 Core 工作区。
+应用中心的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。测试独立检出的 WebOS 版本时，先在该工作区构建 Wasm，再将 `CORE_WORKSPACE` 指向该目录，例如 `..\WebOS`。
 
-地点核验后台兼容性的 Chromium 回归使用相同环境。先在 Core 运行 `cargo build --locked --release --target wasm32-unknown-unknown`，再在 MV3 运行 `node --test tests/location-app-browser.mjs`。测试核对 AutoOAI 的安装后桌面入口，并通过测试夹具验证独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。
+地点核验后台兼容性的 Chromium 回归使用相同环境和上述 Wasm 构建产物。在 WebKernel 根目录运行 `node --test tests/location-app-browser.mjs`，验证 AutoOAI 安装后的桌面入口、独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。

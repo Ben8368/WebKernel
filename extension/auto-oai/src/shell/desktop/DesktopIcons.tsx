@@ -4,7 +4,7 @@ import { useWindowStore } from 'auto-oai-src/shell/windows/windowStore'
 
 export function DesktopIcons() {
   const openWindow = useWindowStore(state => state.openWindow)
-  const snapshot = useInstalledApps()
+  const { snapshot } = useInstalledApps()
   const available = appRegistry.filter(app => app.id === 'app-center' || snapshot?.apps.some(item =>
     item.entry.id === app.id && item.enabled && !snapshot.revoked.includes(item.entry.manifestSha256)))
   return (

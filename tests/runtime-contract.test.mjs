@@ -8,7 +8,7 @@ import test from "node:test";
 import { assertCoreReady, getCorePrompt, parseCoreReply } from "../extension/lib/core-client";
 
 test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
-  const core = resolve(process.env.CORE_WORKSPACE);
+  const core = resolve(process.env.CORE_WORKSPACE || "vendor/WebOS");
   const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const json = async path => JSON.parse(await readFile(path, "utf8"));

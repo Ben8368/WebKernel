@@ -61,10 +61,10 @@ npm run typecheck
 npm run build
 ```
 
-改动 `core-client.ts`、`core-config.ts` 或构建元数据时，先在本地 Core 仓库执行 `cargo build --locked --release --target wasm32-unknown-unknown`，再运行契约测试：
+改动 `core-client.ts`、`core-config.ts` 或构建元数据时，在 WebKernel 根目录构建子模块的 Wasm 并运行契约测试。用独立的 WebOS 工作区测试时，在该目录构建 Wasm 并设置 `CORE_WORKSPACE`。
 
 ```powershell
-$env:CORE_WORKSPACE = '..\oai-ads-workflow-core'
+cargo build --manifest-path vendor/WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 

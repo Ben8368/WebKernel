@@ -15,7 +15,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('Chromium installs, updates, stops, and uninstalls signed apps and refuses invalid input', { timeout: 100_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const core = resolve(process.env.CORE_WORKSPACE || '../oai-ads-workflow-core');
+  const core = resolve(process.env.CORE_WORKSPACE || 'vendor/WebOS');
   const { buildAppDistribution, buildSampleDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-app-catalog-test-'));
   let context;
@@ -72,12 +72,14 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
   });
   let sandboxNetworkAttempts = 0;
+  let beforeCatalogResponse;
   await context.route('**/*', route => {
     const url = route.request().url();
     if (url.startsWith('chrome-extension:')) return route.continue();
     if (url.startsWith('https://example.invalid/')) sandboxNetworkAttempts++;
     const body = url === indexUrl ? index : assets.get(url);
-    return body ? route.fulfill({ body, contentType: 'text/plain; charset=utf-8' }) : route.abort();
+    const deliver = () => body ? route.fulfill({ body, contentType: 'text/plain; charset=utf-8' }) : route.abort();
+    return url === indexUrl && beforeCatalogResponse ? beforeCatalogResponse().then(deliver) : deliver();
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const workspace = new URL('workspace.html', worker.url()).href;
@@ -278,6 +280,27 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       await shortcut.click();
       const window = page.getByRole('region', { name: title, exact: true });
       await window.getByText(content, { exact: true }).waitFor();
+      if (id === 'location-check') {
+        await button('切换到应用中心').click();
+        await card.getByRole('button', { name: '停用', exact: true }).click();
+        await window.getByText('应用已停用、卸载或撤销。', { exact: true }).waitFor();
+        assert.equal(await window.getByText(content, { exact: true }).count(), 0);
+
+        // Enable checks the catalog first. Hold the open window's separate launch check.
+        const { promise, resolve: releaseCatalog } = Promise.withResolvers();
+        let requests = 0;
+        beforeCatalogResponse = () => ++requests === 1 ? Promise.resolve() : promise;
+        try {
+          await card.getByRole('button', { name: '启用', exact: true }).click();
+          await window.getByText('正在验证应用…', { exact: true }).waitFor();
+          assert.equal(await window.getByText(content, { exact: true }).count(), 0);
+        } finally {
+          beforeCatalogResponse = undefined;
+          releaseCatalog();
+        }
+        await window.getByText(content, { exact: true }).waitFor();
+        await button('切换到' + title).click();
+      }
       await button('关闭' + title).click();
       await card.getByRole('button', { name: '停用', exact: true }).click();
       await shortcut.waitFor({ state: 'hidden' });
