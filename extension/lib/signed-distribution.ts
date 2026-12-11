@@ -14,16 +14,20 @@ function base64(value: unknown): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(value), char => char.charCodeAt(0));
 }
 
-export async function verifySignedDocument(text: string, publicKey: string, keyId: string, type: string, label: string) {
+export async function verifySignedDocument(text: string, publicKey: string | readonly string[], keyId: string, type: string, label: string) {
   const envelope = JSON.parse(text);
   if (envelope?.keyId !== keyId) throw new Error(`${label}签名的密钥标识无效。`);
   const body = base64(envelope.body);
-  const key = await crypto.subtle.importKey('spki', base64(publicKey),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, base64(envelope.signature), body)) throw new Error(`${label}签名验证失败。`);
-  const document = JSON.parse(decoder.decode(body));
-  if (document?.type !== type || document.schemaVersion !== 1) throw new Error(`${label}签名文档的协议版本无效。`);
-  return { document, digest: await sha256(body) };
+  const signature = base64(envelope.signature);
+  for (const encoded of typeof publicKey === 'string' ? [publicKey] : publicKey) {
+    const key = await crypto.subtle.importKey('spki', base64(encoded),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, body)) continue;
+    const document = JSON.parse(decoder.decode(body));
+    if (document?.type !== type || document.schemaVersion !== 1) throw new Error(`${label}签名文档的协议版本无效。`);
+    return { document, digest: await sha256(body) };
+  }
+  throw new Error(`${label}签名验证失败。`);
 }
 
 export async function downloadSignedFile(url: string, maxBytes: number, index: boolean, error: string) {

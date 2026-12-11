@@ -47,8 +47,12 @@ function readDistributionPublicKey(name) {
   return value;
 }
 const coreAppPublicKey = readDistributionPublicKey("CORE_APP_PUBLIC_KEY_B64");
+const coreAppRotationPublicKey = readDistributionPublicKey("CORE_APP_ROTATION_PUBLIC_KEY_B64");
+if (coreAppRotationPublicKey && (!coreAppPublicKey || coreAppRotationPublicKey === coreAppPublicKey)) {
+  throw new Error("App key rotation requires two distinct RSA app signing keys.");
+}
 const coreDriverPublicKey = readDistributionPublicKey("CORE_DRIVER_PUBLIC_KEY_B64");
-if (coreDriverPublicKey && [coreAppPublicKey, process.env.CORE_RUNTIME_PUBLIC_KEY_B64, process.env.CHROME_EXTENSION_PUBLIC_KEY_B64]
+if (coreDriverPublicKey && [coreAppPublicKey, coreAppRotationPublicKey, process.env.CORE_RUNTIME_PUBLIC_KEY_B64, process.env.CHROME_EXTENSION_PUBLIC_KEY_B64]
   .includes(coreDriverPublicKey)) {
   throw new Error("The driver key must be separate from the other signing keys.");
 }
@@ -85,6 +89,9 @@ if (isRelease) {
   if (runtimeKey.asymmetricKeyType !== "rsa") throw new Error("CORE_RUNTIME_PUBLIC_KEY_B64 must contain an RSA SPKI public key.");
   buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
   coreRuntimePublicKey = runtimeKey.export({ format: "der", type: "spki" }).toString("base64");
+  if (coreAppRotationPublicKey && [buildSigningPublicKey, coreRuntimePublicKey, CHROME_EXTENSION_PUBLIC_KEY_B64].includes(coreAppRotationPublicKey)) {
+    throw new Error("The app rotation key must be separate from the other signing keys.");
+  }
   if (coreDriverPublicKey && [buildSigningPublicKey, coreRuntimePublicKey].includes(coreDriverPublicKey)) {
     throw new Error("The driver key must be separate from the other signing keys.");
   }
@@ -125,6 +132,7 @@ const commonBuildOptions = {
 };
 const signingDefines = {
   __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
+  __CORE_APP_ROTATION_PUBLIC_KEY_B64__: JSON.stringify(coreAppRotationPublicKey),
   __CORE_DRIVER_PUBLIC_KEY_B64__: JSON.stringify(coreDriverPublicKey),
   __BUILD_SIGNING_PUBLIC_KEY_B64__: JSON.stringify(buildSigningPublicKey),
   __CORE_RUNTIME_PUBLIC_KEY_B64__: JSON.stringify(coreRuntimePublicKey),

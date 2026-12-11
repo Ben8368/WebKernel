@@ -25,6 +25,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 400 });
   });
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rotation = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const generated = join(root, 'distribution');
   const initial = await buildSampleDistribution({ key: privateKey, sequence: 1, output: generated });
   const initialCatalog = await readFile(join(generated, 'catalog.json'));
@@ -58,7 +59,11 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   execFileSync(process.execPath, ['scripts/build.mjs'], {
     cwd: root,
-    env: { ...process.env, CORE_APP_PUBLIC_KEY_B64: publicKey.export({ format: 'der', type: 'spki' }).toString('base64') },
+    env: {
+      ...process.env,
+      CORE_APP_PUBLIC_KEY_B64: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+      CORE_APP_ROTATION_PUBLIC_KEY_B64: rotation.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+    },
   });
   const extension = join(root, 'dist', 'AutoOAI');
   context = await chromium.launchPersistentContext(join(root, 'profile'), {
@@ -212,14 +217,14 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await visible('暂无已安装应用。');
     await assertLocal(null);
 
-    const packages = await buildAppDistribution({ key: privateKey, sequence: 7, output: generated });
+    const packages = await buildAppDistribution({ key: rotation.privateKey, sequence: 7, output: generated });
     const app = packages.find(bundle => bundle.entry.id === 'host-capabilities');
     for (const file of ['app-manifest.json', 'app.js']) {
       assets.set(`${repo}${app.tag}/${file}`, await readFile(join(generated, app.tag, file)));
     }
     index = signAppDocument({
       ...initialDocument, sequence: 7, apps: [app.entry], revokedManifestDigests: [denied.manifestSha256],
-    }, privateKey);
+    }, rotation.privateKey);
     await page.locator('.signed-app-center').getByRole('button', { name: '全部应用', exact: true }).click();
     await refresh();
     await button('安装').click();

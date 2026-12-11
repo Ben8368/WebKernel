@@ -3,6 +3,7 @@ import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-
 import { resolveRuntime } from './runtimes';
 
 declare const __CORE_APP_PUBLIC_KEY_B64__: string;
+declare const __CORE_APP_ROTATION_PUBLIC_KEY_B64__: string | undefined;
 
 const repository = 'Ben8368/oai-ads-workflow-core';
 const catalogUrl = `https://raw.githubusercontent.com/${repository}/main/registry/catalog.json`;
@@ -18,7 +19,11 @@ export type Artifact = { entry: Entry; manifestText: string; source: string };
 
 async function signedBody(text: string, type: 'app-catalog' | 'app-package') {
   if (!__CORE_APP_PUBLIC_KEY_B64__) throw new Error('此构建未配置 Core 应用签名公钥。');
-  return verifySignedDocument(text, __CORE_APP_PUBLIC_KEY_B64__, 'core-app-v1', type, '应用');
+  const keys = [__CORE_APP_PUBLIC_KEY_B64__];
+  if (typeof __CORE_APP_ROTATION_PUBLIC_KEY_B64__ === 'string' && __CORE_APP_ROTATION_PUBLIC_KEY_B64__) {
+    keys.push(__CORE_APP_ROTATION_PUBLIC_KEY_B64__);
+  }
+  return verifySignedDocument(text, keys, 'core-app-v1', type, '应用');
 }
 
 function isEntry(entry: any): entry is Entry {

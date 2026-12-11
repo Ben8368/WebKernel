@@ -34,6 +34,7 @@ MV3 仓库需要以下 Actions 配置：
 - Variable `CHROME_EXTENSION_PUBLIC_KEY_B64`：用于固定 Chrome 扩展 ID 的 RSA SPKI DER 公钥，做 Base64，跨版本复用。
 - Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 Core 仓库 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。发布脚本继续校验此公钥格式。
 - Variable `CORE_APP_PUBLIC_KEY_B64`：Core 应用签名专用的 RSA SPKI DER 公钥，做 Base64。配置后应用中心可以读取正式签名目录。开发构建也可使用该公钥验证测试目录。
+- Variable `CORE_APP_ROTATION_PUBLIC_KEY_B64`：计划轮换期间的第二个应用签名公钥，格式相同。过渡构建可验证两把公钥签发的目录和包，旧包迁移完成后发布仅信任新公钥的构建。
 
 发布步骤：
 

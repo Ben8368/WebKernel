@@ -9,9 +9,9 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const key = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-function envelope(document) {
+function envelope(document, signer = privateKey) {
   const bytes = Buffer.from(JSON.stringify(document));
-  return JSON.stringify({ keyId: 'core-app-v1', body: bytes.toString('base64'), signature: sign('RSA-SHA256', bytes, privateKey).toString('base64') });
+  return JSON.stringify({ keyId: 'core-app-v1', body: bytes.toString('base64'), signature: sign('RSA-SHA256', bytes, signer).toString('base64') });
 }
 
 test('catalog checks signature, type, expiry, and persisted replay fence', async t => {
@@ -30,6 +30,41 @@ test('catalog checks signature, type, expiry, and persisted replay fence', async
   await assert.rejects(verifyCatalog(envelope({ ...document, type: 'app-package' })), /协议版本/);
   const tampered = { ...JSON.parse(signed), body: Buffer.from(JSON.stringify({ ...document, sequence: 5 })).toString('base64') };
   await assert.rejects(verifyCatalog(JSON.stringify(tampered)), /签名验证失败/);
+});
+
+test('an app rotation build verifies both catalog signers and old pinned packages', async t => {
+  const next = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const unrelated = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const newPublicKey = next.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  globalThis.__CORE_APP_ROTATION_PUBLIC_KEY_B64__ = newPublicKey;
+  t.after(() => {
+    delete globalThis.__CORE_APP_PUBLIC_KEY_B64__;
+    delete globalThis.__CORE_APP_ROTATION_PUBLIC_KEY_B64__;
+  });
+  const now = Date.now();
+  const catalog = {
+    type: 'app-catalog', schemaVersion: 1, sequence: 1, issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 60_000).toISOString(), apps: [], revokedManifestDigests: [],
+  };
+  const source = 'self.onmessage = () => {}';
+  const manifest = {
+    type: 'app-package', schemaVersion: 1, id: 'sandbox-sample', version: '1.0.0', minimumHostVersion: '0.1.0',
+    hostApiVersion: 1, capabilities: ['sample.read'], entry: { file: 'app.js', size: source.length, sha256: sha256(source) },
+  };
+  function artifact(signer) {
+    const manifestText = envelope(manifest, signer);
+    return { entry: { id: manifest.id, version: manifest.version, title: '样例', description: '', manifestSha256: sha256(manifestText) }, manifestText, source };
+  }
+  for (const signer of [privateKey, next.privateKey]) {
+    assert.equal((await verifyCatalog(envelope(catalog, signer), now)).sequence, 1);
+    assert.deepEqual((await verifyArtifact(artifact(signer), '0.1.0')).capabilities, ['sample.read']);
+  }
+  await assert.rejects(verifyCatalog(envelope(catalog, unrelated.privateKey), now), /签名验证失败/);
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = newPublicKey;
+  delete globalThis.__CORE_APP_ROTATION_PUBLIC_KEY_B64__;
+  await assert.rejects(verifyArtifact(artifact(privateKey), '0.1.0'), /签名验证失败/);
+  assert.deepEqual((await verifyArtifact(artifact(next.privateKey), '0.1.0')).capabilities, ['sample.read']);
 });
 
 test('package checks source origin, manifest identity, permissions, and artifact bytes', async t => {

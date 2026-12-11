@@ -11,6 +11,7 @@ const packageJson = JSON.parse(await readFile(new URL("../package.json", import.
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const runtimePublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 const appPublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
+const appRotationPublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 const chromeKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 
 async function fixture(t) {
@@ -31,6 +32,7 @@ async function fixture(t) {
       GITHUB_EVENT_PATH: eventPath,
       CORE_RUNTIME_PUBLIC_KEY_B64: runtimePublicKey.export({ type: "spki", format: "der" }).toString("base64"),
       CORE_APP_PUBLIC_KEY_B64: appPublicKey.export({ type: "spki", format: "der" }).toString("base64"),
+      CORE_APP_ROTATION_PUBLIC_KEY_B64: appRotationPublicKey.export({ type: "spki", format: "der" }).toString("base64"),
       BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64"),
       CHROME_EXTENSION_PUBLIC_KEY_B64: chromeKey.export({ type: "spki", format: "der" }).toString("base64"),
     },
@@ -92,6 +94,7 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.ok(workspaceScripts.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
   assert.ok(workspaceScripts.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   assert.ok(workspaceScripts.includes(copy.env.CORE_APP_PUBLIC_KEY_B64));
+  assert.ok(workspaceScripts.includes(copy.env.CORE_APP_ROTATION_PUBLIC_KEY_B64));
   const background = Buffer.from(entries["AutoOAI/background.js"]).toString("utf8");
   assert.ok(background.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   assert.ok(background.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
