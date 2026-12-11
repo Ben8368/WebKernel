@@ -1,8 +1,8 @@
 import { getRegisteredApp } from 'unas-src/shell/apps/appRegistry'
 import { useWindowStore } from 'unas-src/shell/windows/windowStore'
-import { LineIcon } from 'unas-src/shared/LineIcon'
+import { DockIcon } from './DockIcon'
 
-const dockControls = [['通知', 'bell'], ['账号', 'user'], ['设置', 'gear']] as const
+const dockControls = [['传输', 'transfers'], ['通知', 'bell'], ['账号', 'user'], ['设置', 'gear']] as const
 
 export function LeftNavbar() {
   const { windows, openWindow, minimizeWindow, focusWindow } = useWindowStore()
@@ -13,10 +13,10 @@ export function LeftNavbar() {
       <div className="mt-left-nav__section mt-left-nav__section--top">
         <button type="button" className="sb-btn" title="显示桌面" aria-label="显示桌面"
           disabled={topZ === 0} onClick={() => windows.forEach(item => minimizeWindow(item.id))}>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="13" rx="2" />
-            <path d="M8 19h8M12 16v3" />
-          </svg>
+          <img src="/static/dock/desktop.png" alt="" />
+        </button>
+        <button type="button" className="sb-btn" title="全部应用" aria-label="全部应用" disabled>
+          <img src="/static/dock/launchpad.png" alt="" />
         </button>
       </div>
       <div className="mt-left-nav__sep" />
@@ -40,7 +40,7 @@ export function LeftNavbar() {
       <div className="mt-left-nav__section mt-left-nav__section--bottom">
         {dockControls.map(([label, icon]) => (
           <button key={icon} type="button" className="mt-left-nav__utility" title={label} aria-label={label} disabled>
-            <LineIcon name={icon} />
+            <DockIcon name={icon} />
           </button>
         ))}
       </div>

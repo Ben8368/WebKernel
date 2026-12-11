@@ -49,12 +49,11 @@ export function RightPanel() {
     <aside className="mt-right-panel" aria-label="运行状态" data-collapsed={!isOpen || undefined}>
       <button type="button" className="rp-panel-toggle" aria-label={isOpen ? '收起状态面板' : '展开状态面板'}
         aria-controls="runtime-status-panel" aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)}>
-        {isOpen
-          ? <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <svg className="rp-expanded-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M3 5h18M3 10h16M3 15h8" />
             <circle cx="17" cy="16" r="3" />
-          </svg>
-          : <span className="rp-compact-metrics" role="group" aria-label="系统和任务指标">
+        </svg>
+        <span className="rp-compact-metrics" role="group" aria-label="系统和任务指标" aria-hidden={isOpen}>
             <span className="rp-compact-group rp-compact-tasks">
               <span>下载中</span><strong>{running ?? '—'}</strong>
               <span>已暂停</span><strong>{paused ?? '—'}</strong>
@@ -67,13 +66,14 @@ export function RightPanel() {
               <span>CPU</span><strong>{formatPercent(error ? undefined : system?.cpuPercent)}</strong>
               <span title="内存">RAM</span><strong>{formatPercent(error ? undefined : system?.memoryPercent)}</strong>
             </span>
-          </span>}
+        </span>
         <svg className="rp-panel-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="m7 11 5-5 5 5M7 17l5-5 5 5" />
         </svg>
       </button>
 
-      <div id="runtime-status-panel" className="rp-panel-content" hidden={!isOpen}>
+      <div id="runtime-status-panel" className="rp-panel-reveal" inert={!isOpen}>
+        <div className="rp-panel-content">
         <section className="rp-card" aria-label="系统状态">
           <div className="rp-system">
             <div className="rp-runtime">
@@ -104,7 +104,8 @@ export function RightPanel() {
           </div>
         </section>
 
-        <DownloadTasks {...downloads} />
+          <DownloadTasks {...downloads} />
+        </div>
       </div>
     </aside>
   )

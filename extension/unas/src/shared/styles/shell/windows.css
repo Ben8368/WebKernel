@@ -162,10 +162,15 @@
 .mt-resize-handle {
   position: absolute;
   z-index: 10;
+  width: 16px;
+  height: 16px;
   user-select: none;
 }
 
-.mt-resize-se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.mt-resize-nw { top: 0; left: 0; cursor: nwse-resize; }
+.mt-resize-ne { top: 0; right: 0; cursor: nesw-resize; }
+.mt-resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.mt-resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
 
 /* All App scroll containers share the same quiet translucent track and thumb. */
 ::-webkit-scrollbar { width: 4px; height: 4px; }

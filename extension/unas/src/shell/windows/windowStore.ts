@@ -2,6 +2,7 @@
 
 import type { AppId } from 'unas-src/shell/apps/appRegistry'
 import { DEFAULT_WINDOW_PRESET } from 'unas-src/shell/windows/appPresentation'
+import type { WindowBounds } from 'unas-src/shell/windows/windowGeometry'
 
 export interface DesktopWindowState {
   id: string
@@ -24,7 +25,7 @@ interface WindowStore {
   maximizeWindow: (id: string) => void
   focusWindow: (id: string) => void
   dragWindow: (id: string, x: number, y: number) => void
-  resizeWindow: (id: string, width: number, height: number) => void
+  resizeWindow: (id: string, bounds: WindowBounds) => void
 }
 
 let counter = 0
@@ -84,8 +85,8 @@ export const useWindowStore = create<WindowStore>()((set, get) => ({
     windows: s.windows.map((w) => w.id === id && !w.isMaximized ? { ...w, x, y } : w),
   })),
 
-  resizeWindow: (id, width, height) => set((s) => ({
-    windows: s.windows.map((w) => w.id === id && !w.isMaximized ? { ...w, width, height } : w),
+  resizeWindow: (id, bounds) => set((s) => ({
+    windows: s.windows.map((w) => w.id === id && !w.isMaximized ? { ...w, ...bounds } : w),
   })),
 
 }))

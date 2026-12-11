@@ -45,9 +45,9 @@ html, body, #root {
   outline-offset: -3px;
 }
 
-.sb-btn svg {
-  width: 24px;
-  height: 24px;
+.sb-btn img {
+  width: 26px;
+  height: 26px;
 }
 
 /* ===== Floating Left Nav (LeftNavbar.tsx) ===== */
@@ -78,8 +78,8 @@ html, body, #root {
 }
 
 .mt-left-nav__section--top {
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 0;
+  margin-bottom: 8px;
 }
 
 .mt-left-nav__section--apps {
@@ -97,7 +97,7 @@ html, body, #root {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #fff3ef;
+  color: rgb(255 255 255 / .8);
   cursor: default;
 }
 .mt-left-nav__utility svg { width: 20px; height: 20px; }
@@ -231,7 +231,8 @@ html, body, #root {
 @media (max-height: 390px) { .icon-grid { grid-template-rows: repeat(2, max-content); } }
 @media (max-height: 240px) { .icon-grid { grid-template-rows: max-content; } }
 
-.sb-btn:disabled { opacity: .7; }
+.sb-btn:disabled { cursor: default; }
+.sb-btn:disabled:hover { background: transparent; }
 @media (prefers-reduced-transparency: reduce) {
   .mt-left-nav { background: var(--window-surface-raised-solid); backdrop-filter: none; }
 }

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { getRegisteredApp, type AppId } from 'unas-src/shell/apps/appRegistry'
-import { fitWindow } from 'unas-src/shell/windows/windowGeometry'
+import { fitWindow, resizeFromCorner, type ResizeCorner, type WindowBounds } from 'unas-src/shell/windows/windowGeometry'
+
+const resizeCorners: ResizeCorner[] = ['nw', 'ne', 'sw', 'se']
 
 interface WindowProps {
   windowId: string; title: string; width?: number; height?: number; x?: number; y?: number
@@ -9,14 +11,14 @@ interface WindowProps {
   children: ReactNode
   onClose: (id: string) => void; onMinimize: (id: string) => void; onMaximize: (id: string) => void
   onFocus: (id: string) => void; onDrag: (id: string, x: number, y: number) => void
-  onResize: (id: string, width: number, height: number) => void
+  onResize: (id: string, bounds: WindowBounds) => void
 }
 
 export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 0, y = 0,
   isMaximized, isMinimized, isActive, zIndex, appType, isLaunchPending = false, children, onClose, onMinimize, onMaximize, onFocus, onDrag, onResize }: WindowProps) {
   const root = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ width: 960, height: 640 })
-  const drag = useRef<{ x: number; y: number; left: number; top: number; width: number; height: number; resize: boolean } | null>(null)
+  const drag = useRef<{ pointerId: number; x: number; y: number; bounds: WindowBounds; corner?: ResizeCorner } | null>(null)
   const bounds = fitWindow({ width, height, x, y }, viewport)
   useLayoutEffect(() => {
     const parent = root.current?.parentElement
@@ -31,22 +33,26 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
     return () => observer.disconnect()
   }, [])
 
-  function start(event: PointerEvent<HTMLDivElement>, resize = false) {
-    if (isMaximized || (event.target as HTMLElement).closest('button')) return
-    onFocus(windowId)
+  function start(event: PointerEvent<HTMLDivElement>, corner?: ResizeCorner) {
+    if (isMaximized || drag.current || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { x: event.clientX, y: event.clientY, left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height, resize }
+    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, bounds, corner }
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     const initial = drag.current
-    if (!initial) return
+    if (!initial || initial.pointerId !== event.pointerId) return
     const dx = event.clientX - initial.x
     const dy = event.clientY - initial.y
-    const next = fitWindow({ width: initial.width + (initial.resize ? dx : 0), height: initial.height + (initial.resize ? dy : 0), x: initial.left + (initial.resize ? 0 : dx), y: initial.top + (initial.resize ? 0 : dy) }, viewport)
-    if (initial.resize) onResize(windowId, next.width, next.height)
-    else onDrag(windowId, next.x, next.y)
+    if (initial.corner) {
+      onResize(windowId, resizeFromCorner(initial.bounds, viewport, initial.corner, dx, dy))
+      return
+    }
+    const next = fitWindow({ ...initial.bounds, x: initial.bounds.x + dx, y: initial.bounds.y + dy }, viewport)
+    onDrag(windowId, next.x, next.y)
   }
-  function finish() { drag.current = null }
+  function finish(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null
+  }
   return (
     <div ref={root} role="region" aria-label={title} tabIndex={-1} data-app-id={appType} hidden={isMinimized}
       data-launch-pending={isLaunchPending || undefined}
@@ -63,7 +69,11 @@ export function DesktopWindow({ windowId, title, width = 960, height = 640, x = 
         </div>
       </div>
       <div className="mt-window-body">{children}</div>
-      {!isMaximized && <div className="mt-resize-handle mt-resize-se" title="拖动调整窗口大小；也可使用最大化按钮" onPointerDown={(event) => start(event, true)} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} />}
+      {!isMaximized && resizeCorners.map(corner => (
+        <div key={corner} className={`mt-resize-handle mt-resize-${corner}`} aria-hidden="true"
+          onPointerDown={event => start(event, corner)} onPointerMove={move} onPointerUp={finish}
+          onPointerCancel={finish} onLostPointerCapture={finish} />
+      ))}
     </div>
   )
 }

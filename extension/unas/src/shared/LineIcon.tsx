@@ -4,7 +4,6 @@ const paths = {
   app: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   arrowLeft: 'm14 7-5 5 5 5',
   arrowRight: 'm10 7 5 5-5 5',
-  bell: 'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3a2 2 0 0 0 4 0',
   check: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-14 0 3 3 5-6',
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
   columns: 'M3 4h18v16H3zM9 4v16m6-16v16',
