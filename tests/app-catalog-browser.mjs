@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
+const extensionVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const repo = 'https://github.com/Ben8368/WebOS/releases/download/';
 const indexUrl = 'https://raw.githubusercontent.com/Ben8368/WebOS/main/registry/catalog.json';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -195,7 +196,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('授权并安装').click();
     await button('运行').click();
     await visible('更新后的安全能力概览');
-    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '0.2.0');
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), extensionVersion);
     assert.equal(page.url(), workspace);
 
     await button('停用').click();
