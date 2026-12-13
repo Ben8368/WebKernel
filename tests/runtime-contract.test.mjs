@@ -106,6 +106,9 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   await assert.rejects(assertCoreReady(), /SHA-256 校验失败/);
   corruptWasm = false;
   const pinned = await assertCoreReady();
+  corruptSignature = true;
+  await assert.rejects(assertCoreReady(pinned), /签名无效/);
+  corruptSignature = false;
 
   const token = "LC01234567890123456789";
   assert.ok((await getCorePrompt("上海", token)).includes(`END_${token}`));

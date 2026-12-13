@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
-import { assertCatalogAdvance } from '../extension/app-catalog/manager.ts';
+import { appStorageKey, assertCatalogAdvance, authorizeLaunch, installApp, refreshCatalog } from '../extension/app-catalog/manager.ts';
+import { createSandboxMessageReader } from '../extension/app-catalog/sandbox-messages.ts';
 import { fetchArtifact, verifyArtifact, verifyCatalog } from '../extension/app-catalog/protocol.ts';
 import { createSandboxCapabilities } from '../extension/kernel/capabilities.ts';
 
@@ -130,6 +131,7 @@ test('signed runtime selects the verified executable and accepts legacy packages
     { runtime: 'workflow', hostApiVersion: 1 }, { runtime: 'workflow', id: 'another-app' },
     { runtime: 'workflow', capabilities: ['sample.read'] }, { runtime: 'workflow', entry: { ...manifest.entry, file: 'app.js' } },
     { runtime: 'javascript', hostApiVersion: 1, capabilities: [], entry: { ...manifest.entry, file: 'app.js' } },
+    { dependencies: ['other-app'] },
   ]) {
     await assert.rejects(verifyArtifact(artifact(overrides), '0.1.0'), /清单字段/);
   }
@@ -137,6 +139,75 @@ test('signed runtime selects the verified executable and accepts legacy packages
   await assert.rejects(verifyArtifact(artifact({
     runtime: 'workflow', entry: { ...manifest.entry, size: Buffer.byteLength(malformed), sha256: sha256(malformed) },
   }, malformed), '0.1.0'), /流程无效/);
+});
+
+test('a failed update preserves the installed version and a later catalog preserves revocations', async t => {
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  let saved;
+  let failedWrite = false;
+  let index;
+  function release(version) {
+    const source = 'self.onmessage = () => {}';
+    const id = 'sandbox-sample';
+    const manifestText = envelope({
+      type: 'app-package', schemaVersion: 1, id, version, minimumHostVersion: '0.1.0',
+      hostApiVersion: 1, capabilities: ['sample.read'],
+      entry: { file: 'app.js', size: Buffer.byteLength(source), sha256: sha256(source) },
+    });
+    return { entry: { id, version, title: '样例', description: '', manifestSha256: sha256(manifestText) }, manifestText, source };
+  }
+  function publish(sequence, apps, revokedManifestDigests = []) {
+    const now = Date.now();
+    index = envelope({ type: 'app-catalog', schemaVersion: 1, sequence, apps, revokedManifestDigests,
+      issuedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_key, action) => action() } });
+  globalThis.chrome = { runtime: { getManifest: () => ({ version: '0.2.0' }) }, storage: { local: {
+    get: async () => ({ [appStorageKey]: structuredClone(saved) }),
+    async set(changes) {
+      const next = changes[appStorageKey];
+      if (failedWrite && next.apps[0]?.entry.version === '1.1.0') throw new Error('Storage write failed');
+      saved = structuredClone(next);
+    },
+  } } };
+  t.after(() => {
+    delete navigator.locks;
+    delete globalThis.chrome;
+    delete globalThis.__CORE_APP_PUBLIC_KEY_B64__;
+  });
+  t.mock.method(globalThis, 'fetch', async url => {
+    const response = new Response(index);
+    Object.defineProperty(response, 'url', { value: url });
+    return response;
+  });
+  const previous = release('1.0.0');
+  const next = release('1.1.0');
+  publish(1, [previous.entry]);
+  await installApp({ artifact: previous }, ['sample.read']);
+  publish(2, [next.entry]);
+  failedWrite = true;
+  await assert.rejects(installApp({ artifact: next }, ['sample.read']), /Storage write failed/);
+  assert.equal((await authorizeLaunch(previous.entry.id)).app.entry.version, '1.0.0');
+  failedWrite = false;
+  await installApp({ artifact: next }, ['sample.read']);
+  assert.equal((await authorizeLaunch(next.entry.id)).app.entry.version, '1.1.0');
+  publish(3, [], [next.entry.manifestSha256]);
+  await assert.rejects(authorizeLaunch(next.entry.id), /撤销/);
+  publish(4, [next.entry]);
+  await assert.rejects(refreshCatalog(), /缺少已生效的撤销记录/);
+});
+
+test('sandbox messages have independent quotas and bounded arguments', () => {
+  const read = createSandboxMessageReader();
+  const request = { type: 'request', requestId: 1, method: 'sample.read' };
+  assert.deepEqual(read({ ...request, padding: 'ignored' }), { ...request, args: undefined });
+  assert.throws(() => read(request), /请求次数或编号/);
+  for (let requestId = 2; requestId <= 8; requestId++) read({ ...request, requestId });
+  assert.throws(() => read({ ...request, requestId: 9 }), /请求次数或编号/);
+  const next = createSandboxMessageReader();
+  assert.throws(() => next({ ...request, args: ['invalid'] }), /参数无效/);
+  assert.deepEqual(next(request), { ...request, args: undefined });
+  assert.throws(() => next({ type: 'result', title: '结果', rows: Array(21).fill('测试') }), /无效的测试结果/);
 });
 
 test('sandbox kernel requires both declared capability and current grant', () => {

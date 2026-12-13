@@ -245,7 +245,7 @@ test('pausing during upload leaves a review checkpoint and cannot reach send', a
   const controller = createLocationController(store, async () => {}, services);
   await controller.command({ type: 'start', consent: true });
   await uploading;
-  await assert.rejects(controller.command({ type: 'pause' }), /暂停写入失败/);
+  await assert.rejects(controller.command({ type: 'pause' }), { code: 'STORAGE_WRITE_FAILED', message: /暂停写入失败/ });
   assert.equal(uploadSignal.aborted, false);
   assert.equal((await store.load()).jobs[0].status, 'running');
   failPause = false;
@@ -254,10 +254,14 @@ test('pausing during upload leaves a review checkpoint and cannot reach send', a
   assert.equal(uploadSignal.aborted, true);
   finishUpload();
   await controller.kick();
-  const { jobs, active } = await store.load();
+  const { jobs, active, events } = await store.load();
   assert.equal(active, null);
   assert.equal(jobs[0].status, 'review');
   assert.equal(jobs[0].phase, 'uploading');
+  assert.equal(jobs[0].errorCode, 'TASK_PAUSED');
+  assert.deepEqual(events.at(-1), {
+    at: events.at(-1).at, jobId: jobs[0].id, phase: 'uploading', status: 'review', errorCode: 'TASK_PAUSED',
+  });
   assert.equal(sends, 0);
 });
 

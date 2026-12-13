@@ -38,6 +38,7 @@ MV3 仓库需要以下 Actions 配置：
 - `release` Environment 的 Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 用于签署扩展发布凭证，值为 RSA 私钥 PEM 的 Base64 编码。
 - Variable `CHROME_EXTENSION_PUBLIC_KEY_B64`：用于固定 Chrome 扩展 ID 的 RSA SPKI DER 公钥，做 Base64，跨版本复用。
 - Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 Core 仓库 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。发布脚本继续校验此公钥格式。
+- Variable `CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64`：计划轮换 Core 签名期间使用的第二把公钥，格式相同。先部署同时信任两把公钥的扩展，再更新 Core 运行时发布密钥。
 - Variable `CORE_APP_PUBLIC_KEY_B64`：Core 应用签名专用的 RSA SPKI DER 公钥，做 Base64。配置后应用中心可以读取正式签名目录。开发构建也可使用该公钥验证测试目录。
 - Variable `CORE_APP_ROTATION_PUBLIC_KEY_B64`：计划轮换期间的第二个应用签名公钥，格式相同。过渡构建可验证两把公钥签发的目录和包，旧包迁移完成后发布仅信任新公钥的构建。
 
@@ -50,7 +51,13 @@ MV3 仓库需要以下 Actions 配置：
 
 Core 的发布与运行配置维护见 Core 仓库 README。
 
-将 `release` Environment 限制为发布 tag，配置审批人，并用 Ruleset 限制 `v*` tag 的创建、更新和删除。迁移时用私钥备份配置 Environment Secret，核对发布配置后移除原仓库级同名 Secret。
+将 `release` Environment 限制为发布 tag 并配置审批人。发布标签规则保护已存在的 `v` 加数字开头的标签。工作流复核 GitHub 上 ZIP 资产的 SHA-256，将源码提交和摘要写入发布记录。迁移时用私钥备份配置 Environment Secret，核对发布配置后移除原仓库级同名 Secret。
+
+## 诊断与分发
+
+地点核验把最近 100 条任务状态变更与检查点一同保存。工作台的后台 `read` 响应通过 `queue.events` 返回任务 ID、时间、状态、阶段和稳定错误码。日志条目仅记录诊断字段。
+
+配置、应用目录、驱动和运行时资产的下载地址由 `extension/lib/release-source.ts` 定义。替换分发服务时，需要同步调整浏览器的主机权限、下载来源校验和历史运行清单的兼容范围。签名、摘要、版本和撤销校验仍由各自协议负责。
 
 ## 本地开发
 

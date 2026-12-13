@@ -43,6 +43,7 @@ jobs:
         run: npm run package
         env:
           CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
+          CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64 }}
           CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
           CORE_APP_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_APP_ROTATION_PUBLIC_KEY_B64 }}
           CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
@@ -57,13 +58,26 @@ jobs:
           $project = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
           $meta = Get-Content -Raw -LiteralPath "dist/$($project.artifactName)/build-meta.json" | ConvertFrom-Json -DateKind String
           $zip = "dist/$($project.artifactName)-v$($project.version).zip"
-          gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
+          $assetName = Split-Path -Leaf $zip
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $published = gh release view $release.tag_name --repo $env:GITHUB_REPOSITORY --json assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($assetName -notin ($published | ConvertFrom-Json).assets.name) {
+            gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $scratch = [System.IO.Directory]::CreateTempSubdirectory('webvps-release-').FullName
+          gh release download $release.tag_name --repo $env:GITHUB_REPOSITORY --pattern $assetName --dir $scratch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $publishedHash = (Get-FileHash -LiteralPath (Join-Path $scratch $assetName) -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($publishedHash -ne $zipHash) { throw 'GitHub Release ZIP differs from the signed build.' }
           $hongKong = [TimeZoneInfo]::FindSystemTimeZoneById('Asia/Hong_Kong')
           $released = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.releasedAt), $hongKong)
           $expires = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.expiresAt), $hongKong)
           @(
             "版本 $($meta.version)"
+            "源码提交 $env:GITHUB_SHA"
+            "发布资产 $assetName SHA-256 $zipHash"
             "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json releaseWindows[version]。"

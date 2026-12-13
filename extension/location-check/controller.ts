@@ -1,11 +1,13 @@
 import { sleep } from '../lib/workflow-data';
 import type { Artifact } from '../app-catalog/protocol';
 import { createTaskRuntime } from '../kernel/task-runtime';
+import { PlatformError } from '../kernel/errors';
 import { executePlace, recoverReply, taskServices, type TaskServices } from './executor';
-import { emptyJob, interruptedStatus, normalizeSettings, type Command, type Job, type Queue, type Run } from './state';
+import { emptyJob, interruptedStatus, normalizeSettings, recordTaskEvent, type Command, type Job, type Queue, type Run } from './state';
 import { type QueueStore } from './store';
 
-const paused = () => new Error('用户已暂停核验。');
+const paused = () => new PlatformError('TASK_PAUSED', '用户已暂停核验。');
+const interruptedTask = () => new PlatformError('TASK_INTERRUPTED', '上次任务中断，请核对后继续。');
 const maxUnfinishedJobs = 500;
 const resultKey = ({ id, token }: Job) => JSON.stringify([id, token]);
 
@@ -19,7 +21,16 @@ export function createLocationController(store: QueueStore, schedule: (active: b
     const retained = new Set(queue.jobs.filter(job => job.status === 'running' || job.status === 'uncertain')
       .map(job => job.application?.manifestSha256));
     if (queue.appArtifacts) queue.appArtifacts = queue.appArtifacts.filter(bundle => retained.has(bundle.entry.manifestSha256));
-    return store.save(queue);
+    return store.save(queue).catch(cause => {
+      throw new PlatformError('STORAGE_WRITE_FAILED', cause instanceof Error ? cause.message : '任务检查点无法写入。', { cause });
+    });
+  }
+
+  function stopJob(queue: Queue, job: Job, error: unknown) {
+    job.status = interruptedStatus(job.phase);
+    job.error = error instanceof Error ? error.message : String(error);
+    job.errorCode = error instanceof PlatformError ? error.code : 'TASK_STEP_FAILED';
+    recordTaskEvent(queue, job);
   }
 
   async function processRun(signal: AbortSignal) {
@@ -32,7 +43,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
           await update(state => {
             if (state.active) return;
             for (const job of state.jobs.filter(job => job.status === 'running')) {
-              Object.assign(job, { status: interruptedStatus(job.phase), error: '上次任务中断，请核对后继续。' });
+              stopJob(state, job, interruptedTask());
             }
           });
         }
@@ -58,7 +69,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
 
       // Persisted send intent is ambiguous even if Chrome never received the call.
       if (interrupted && (job.phase !== 'reply' || !(job.replyUntil > Date.now()))) {
-        await recordFailure(run, job, new Error('上次任务中断，请核对后继续。'));
+        await recordFailure(run, job, interruptedTask());
         continue;
       }
 
@@ -68,7 +79,10 @@ export function createLocationController(store: QueueStore, schedule: (active: b
         await update(state => {
           if (state.active?.id !== run.id) throw paused();
           const item = state.jobs.find(item => item.id === job.id);
+          const transitioned = (patch.status !== undefined && patch.status !== item.status)
+            || (patch.phase !== undefined && patch.phase !== item.phase);
           Object.assign(item, patch);
+          if (transitioned) recordTaskEvent(state, item);
           if (artifact && !state.appArtifacts?.some(bundle => bundle.entry.manifestSha256 === artifact.entry.manifestSha256)) {
             state.appArtifacts = [...(state.appArtifacts ?? []), artifact];
           }
@@ -84,7 +98,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
 
       try {
         if (interrupted || run.recoveryId) {
-          if (!interrupted) await checkpoint({ status: 'running', phase: 'reply', replyUntil: Date.now() + 60_000, error: '' });
+          if (!interrupted) await checkpoint({ status: 'running', phase: 'reply', replyUntil: Date.now() + 60_000, error: '', errorCode: undefined });
           let workflow;
           if (job.application) {
             const { id, version, manifestSha256 } = job.application;
@@ -113,8 +127,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
       if (queue.active?.id !== run.id) return;
       const item = queue.jobs.find(item => item.id === job.id);
       if (item?.status === 'running') {
-        item.status = interruptedStatus(item.phase);
-        item.error = error instanceof Error ? error.message : String(error);
+        stopJob(queue, item, error);
       }
       queue.active = null;
       queue.nextAt = 0;
@@ -130,6 +143,9 @@ export function createLocationController(store: QueueStore, schedule: (active: b
         const jobs = queue.jobs.map(job => job.status === 'uncertain' ? unsavedResults.get(resultKey(job)) ?? job : job);
         if (jobs.some((job, index) => job !== queue.jobs[index])) {
           const completed = { ...queue, jobs };
+          for (const [index, job] of jobs.entries()) {
+            if (job !== queue.jobs[index]) recordTaskEvent(completed, job);
+          }
           try {
             await saveQueue(completed);
             for (const job of completed.jobs) {
@@ -137,6 +153,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
             }
             queue.jobs = completed.jobs;
             queue.appArtifacts = completed.appArtifacts;
+            queue.events = completed.events;
           } catch {
             // Keep the buffered results available if storage is still failing.
           }
@@ -153,7 +170,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
         queue.active = null;
         queue.nextAt = 0;
         for (const job of queue.jobs.filter(job => job.status === 'running')) {
-          Object.assign(job, { status: interruptedStatus(job.phase), error: paused().message });
+          stopJob(queue, job, paused());
         }
         await saveQueue(queue);
         runtime.pause(paused());

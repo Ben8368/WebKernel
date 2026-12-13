@@ -1,12 +1,13 @@
 import { compareVersions } from '../lib/core-config';
 import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-distribution';
+import { releaseSource } from '../lib/release-source';
+import { PlatformError } from '../kernel/errors';
 import { resolveRuntime } from './runtimes';
 
 declare const __CORE_APP_PUBLIC_KEY_B64__: string;
 declare const __CORE_APP_ROTATION_PUBLIC_KEY_B64__: string | undefined;
 
-const repository = 'Ben8368/WebOS';
-const catalogUrl = `https://raw.githubusercontent.com/${repository}/main/registry/catalog.json`;
+const catalogUrl = releaseSource.index('registry/catalog.json');
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const digestPattern = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-z][a-z0-9-]{0,39}$/;
@@ -43,50 +44,63 @@ export async function verifyCatalog(text: string, now = Date.now()): Promise<Cat
   const { document, digest } = await signedBody(text, 'app-catalog');
   const issued = timestamp(document.issuedAt);
   const expires = timestamp(document.expiresAt);
-  if (!(issued <= now && expires > now && expires - issued <= lifetime)) throw new Error('应用目录有效期无效或已过期。');
+  if (!(issued <= now && expires > now && expires - issued <= lifetime)) {
+    throw new PlatformError('CATALOG_EXPIRED', '应用目录有效期无效或已过期。');
+  }
   const { sequence, apps, revokedManifestDigests } = document;
   if (!Number.isSafeInteger(sequence) || sequence < 1 || !Array.isArray(apps) || apps.length > 16
     || !apps.every(isEntry) || new Set(apps.map(entry => entry.id)).size !== apps.length
     || !Array.isArray(revokedManifestDigests) || revokedManifestDigests.length > 256
+    || new Set(revokedManifestDigests).size !== revokedManifestDigests.length
     || revokedManifestDigests.some(value => typeof value !== 'string' || !digestPattern.test(value))) {
     throw new Error('应用目录字段无效。');
   }
-  return { sequence, digest, expires, apps, revokedManifestDigests };
+  return { sequence, digest, expires, apps: apps.filter(entry => !revokedManifestDigests.includes(entry.manifestSha256)), revokedManifestDigests };
 }
 
 export async function fetchCatalog() {
   if (!__CORE_APP_PUBLIC_KEY_B64__) throw new Error('此构建未配置 Core 应用签名公钥。');
-  return verifyCatalog(await downloadSignedFile(catalogUrl, 64 * 1024, true, '签名应用目录暂不可用。'));
+  const error = '签名应用目录暂不可用。';
+  const body = await downloadSignedFile(catalogUrl, 64 * 1024, true, error).catch(cause => {
+    throw new PlatformError('CATALOG_UNAVAILABLE', error, { cause });
+  });
+  return verifyCatalog(body);
 }
 
 async function verifyManifest(entry: Entry, manifestText: string, hostVersion: string) {
   if (!isEntry(entry) || await sha256(encoder.encode(manifestText)) !== entry.manifestSha256) {
-    throw new Error('应用清单与目录中的摘要不一致。');
+    throw new PlatformError('ARTIFACT_INVALID', '应用清单与目录中的摘要不一致。');
   }
   const { document } = await signedBody(manifestText, 'app-package');
-  const { entry: file, capabilities, minimumHostVersion } = document;
+  const { entry: file, capabilities, minimumHostVersion, dependencies } = document;
   const runtime = resolveRuntime(entry.id, document.runtime, document.hostApiVersion, file?.file, capabilities);
   if (document.id !== entry.id || document.version !== entry.version || !runtime
+    || (dependencies !== undefined && (!Array.isArray(dependencies) || dependencies.length !== 0))
     || typeof minimumHostVersion !== 'string' || !versionPattern.test(minimumHostVersion)
     || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 64 * 1024
     || typeof file.sha256 !== 'string' || !digestPattern.test(file.sha256)) {
-    throw new Error('应用清单字段或宿主 API 无效。');
+    throw new PlatformError('HOST_INCOMPATIBLE', '应用清单字段或宿主 API 无效。');
   }
-  if (compareVersions(hostVersion, minimumHostVersion) < 0) throw new Error('此应用需要更新的 MV3 工作台。');
+  if (compareVersions(hostVersion, minimumHostVersion) < 0) {
+    throw new PlatformError('HOST_INCOMPATIBLE', '此应用需要更新的 MV3 工作台。');
+  }
   return { file: file as { file: string; size: number; sha256: string }, ...runtime };
 }
 
 async function verifySource(source: string, file: { file: string; size: number; sha256: string }) {
   const bytes = encoder.encode(source);
-  if (bytes.byteLength !== file.size || await sha256(bytes) !== file.sha256) throw new Error('应用脚本的大小或 SHA-256 校验失败。');
+  if (bytes.byteLength !== file.size || await sha256(bytes) !== file.sha256) {
+    throw new PlatformError('ARTIFACT_INVALID', '应用脚本的大小或 SHA-256 校验失败。');
+  }
 }
 
 export async function fetchArtifact(entry: Entry, hostVersion: string) {
-  const base = `https://github.com/${repository}/releases/download/app-${entry.id}-v${entry.version}`;
+  if (!isEntry(entry)) throw new Error('应用目录条目无效。');
+  const tag = `app-${entry.id}-v${entry.version}`;
   const error = '应用资源下载失败或来源无效。';
-  const manifestText = await downloadSignedFile(`${base}/app-manifest.json`, 8192, false, error);
+  const manifestText = await downloadSignedFile(releaseSource.asset(tag, 'app-manifest.json'), 8192, false, error);
   const { file, capabilities, read } = await verifyManifest(entry, manifestText, hostVersion);
-  const source = await downloadSignedFile(`${base}/${file.file}`, file.size, false, error);
+  const source = await downloadSignedFile(releaseSource.asset(tag, file.file), file.size, false, error);
   await verifySource(source, file);
   read(source);
   return { artifact: { entry, manifestText, source }, capabilities };

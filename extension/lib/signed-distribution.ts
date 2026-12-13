@@ -1,4 +1,5 @@
 import { isRuntimeAssetSource, readLimited } from './core-client';
+import { PlatformError } from '../kernel/errors';
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -16,7 +17,7 @@ function base64(value: unknown): Uint8Array<ArrayBuffer> {
 
 export async function verifySignedDocument(text: string, publicKey: string | readonly string[], keyId: string, type: string, label: string) {
   const envelope = JSON.parse(text);
-  if (envelope?.keyId !== keyId) throw new Error(`${label}签名的密钥标识无效。`);
+  if (envelope?.keyId !== keyId) throw new PlatformError('SIGNATURE_INVALID', `${label}签名的密钥标识无效。`);
   const body = base64(envelope.body);
   const signature = base64(envelope.signature);
   for (const encoded of typeof publicKey === 'string' ? [publicKey] : publicKey) {
@@ -27,7 +28,7 @@ export async function verifySignedDocument(text: string, publicKey: string | rea
     if (document?.type !== type || document.schemaVersion !== 1) throw new Error(`${label}签名文档的协议版本无效。`);
     return { document, digest: await sha256(body) };
   }
-  throw new Error(`${label}签名验证失败。`);
+  throw new PlatformError('SIGNATURE_INVALID', `${label}签名验证失败。`);
 }
 
 export async function downloadSignedFile(url: string, maxBytes: number, index: boolean, error: string) {
