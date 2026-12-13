@@ -176,6 +176,7 @@ export default function AppCenter() {
   const securityCenter = online.find(entry => entry.id === 'sandbox-sample') ?? allEntries.get('sandbox-sample');
 
   function setStoreView(next: StoreView) {
+    setSelectedId('');
     setView(next);
     setCategory('全部');
   }
@@ -223,7 +224,10 @@ export default function AppCenter() {
   return <div className="app-preview store-preview signed-app-center">
     <aside className="app-preview-side" aria-label="应用分类">
       <nav className="app-preview-nav">
-        <label className="app-search signed-app-search"><LineIcon name="search" /><input aria-label="搜索应用" placeholder="搜索" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
+        <label className="app-search signed-app-search"><LineIcon name="search" /><input aria-label="搜索应用" placeholder="搜索" value={query} onChange={event => {
+          setSelectedId('');
+          setQuery(event.currentTarget.value);
+        }} /></label>
         <button type="button" className="app-preview-nav-item" aria-current={view === 'all' ? 'true' : undefined} onClick={() => setStoreView('all')}>
           <LineIcon name="app" />全部应用
         </button>
@@ -235,7 +239,7 @@ export default function AppCenter() {
         </button>
         <span className="signed-app-category-heading">分类</span>
         {categories.map(item => <button key={item} type="button" className="app-preview-nav-item" aria-current={view === 'all' && category === item ? 'true' : undefined}
-          onClick={() => { setView('all'); setCategory(item); }}><LineIcon name={item === '下载' ? 'download' : item === '设置' ? 'gear' : 'app'} />{item}</button>)}
+          onClick={() => { setSelectedId(''); setView('all'); setCategory(item); }}><LineIcon name={item === '下载' ? 'download' : item === '设置' ? 'gear' : 'app'} />{item}</button>)}
       </nav>
       <div className="app-side-footer app-side-footer--border"><LineIcon name="check" />签名应用目录</div>
     </aside>
