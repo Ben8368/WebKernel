@@ -1,11 +1,73 @@
 .signed-app-center .app-preview-nav-item { width: 100%; border: 0; background: transparent; text-align: left; color: inherit; }
 .signed-app-center .app-preview-nav-item[aria-current] { background: #fff; color: var(--app-preview-blue); }
-.signed-app-center .app-preview-content { padding: 18px; gap: 12px; overflow: auto; }
+.signed-app-center .app-preview-side { border-right: 1px solid #e6e9ef; }
+.signed-app-center .app-preview-content { padding: 12px 18px 18px; gap: 12px; overflow: auto; background: #f7f8fb; }
 .signed-app-toolbar, .signed-app-card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.signed-app-list { display: grid; gap: 10px; padding: 0; list-style: none; }
-.signed-app-card, .signed-app-consent, .signed-app-result { padding: 12px; border: 1px solid #d8e1ef; border-radius: 8px; }
+.signed-app-toolbar { min-height: 36px; flex-shrink: 0; }
+.signed-app-toolbar > strong { font-size: 16px; }
+.signed-app-toolbar .app-tool-button { color: #1762d4; }
+.signed-app-search { margin-bottom: 14px; }
+.signed-app-category-heading { display: block; padding: 18px 8px 5px; color: #7d8490; font-size: 12px; }
+.signed-app-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; padding: 0; list-style: none; }
+.signed-app-card, .signed-app-consent, .signed-app-result { padding: 12px; border: 1px solid #e1e5ec; border-radius: 9px; background: #fff; }
+.signed-app-card { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; gap: 10px; padding: 0; overflow: hidden; background: #f3f5f8; }
 .signed-app-card p, .signed-app-consent p { margin: 6px 0 10px; overflow-wrap: anywhere; }
 .signed-app-card-header span { color: #4d5b70; }
+.signed-app-card-main { display: grid; gap: 9px; width: 100%; padding: 12px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.signed-app-card-main:hover { background: #edf3ff; }
+.signed-app-card-main:focus-visible, .signed-app-feature:focus-visible, .signed-app-back:focus-visible { outline: 2px solid #1762d4; outline-offset: 2px; }
+.signed-app-card-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.signed-app-card-heading > span { display: grid; gap: 3px; min-width: 0; }
+.signed-app-card-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.signed-app-card-heading small, .signed-app-card-version { color: #697386; font-size: 12px; }
+.signed-app-card-main p { display: -webkit-box; min-height: 2.8em; margin: 0; overflow: hidden; color: #596579; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.signed-app-card-version { padding: 0 12px 10px; }
+.signed-app-install-state { align-self: center; color: #667085; font-size: 12px; }
+.signed-app-primary { background: #e7efff; border-color: transparent; color: #075de7; font-weight: 600; }
+.signed-app-primary:hover { background: #d9e7ff; }
+.signed-app-feature { display: grid; grid-template-columns: 1.2fr .8fr; min-height: 202px; width: 100%; padding: 20px 22px; border: 0; border-radius: 11px; background: linear-gradient(118deg, #b9e3ff, #d6e8ff 57%, #c3eff4); color: #0757bc; text-align: left; cursor: pointer; }
+.signed-app-feature-copy { display: grid; align-content: center; justify-items: start; gap: 8px; }
+.signed-app-feature-copy > span { padding: 3px 8px; border-radius: 12px; background: #1762d4; color: #fff; font-size: 11px; }
+.signed-app-feature-copy > strong { font-size: clamp(22px, 3vw, 30px); }
+.signed-app-feature-copy p { max-width: 400px; margin: 0; color: #1c5ea8; }
+.signed-app-feature-copy em { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 13px; font-style: normal; font-weight: 600; }
+.signed-app-feature-art { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.signed-app-feature-art > div { display: grid; gap: 8px; }
+.signed-app-feature-art > div strong { padding: 9px 12px; border: 1px solid #ffffff99; border-radius: 8px; background: #ffffffa8; color: #1264bc; font-size: 12px; }
+.signed-app-section-heading { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; }
+.signed-app-section-heading h1 { margin: 0; font-size: 17px; }
+.signed-app-section-heading span { color: #798291; font-size: 12px; }
+.signed-app-icon { display: inline-grid; flex: 0 0 auto; place-items: center; width: 48px; height: 48px; border-radius: 11px; object-fit: cover; }
+.signed-app-icon--large { width: 84px; height: 84px; border-radius: 16px; }
+.signed-app-icon--security { background: linear-gradient(150deg, #087dff, #0051d9); box-shadow: 0 7px 15px #0b5ddd35; }
+.signed-app-icon--security svg { width: 83%; height: 83%; }
+.signed-app-icon--fallback { background: #e9effa; color: #1762d4; }
+.signed-app-icon--fallback svg { width: 23px; height: 23px; }
+.signed-app-detail { display: grid; gap: 15px; min-width: 0; }
+.signed-app-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 4px 0; border: 0; background: transparent; color: #1762d4; cursor: pointer; }
+.signed-app-back svg { width: 17px; height: 17px; }
+.signed-app-detail-hero { display: flex; align-items: center; gap: 16px; padding: 3px 0 15px; border-bottom: 1px solid #e3e7ee; }
+.signed-app-detail-heading { display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.signed-app-detail-heading h1 { margin: 0; color: #171c25; font-size: 21px; }
+.signed-app-detail-heading > span { color: #788292; font-size: 13px; }
+.signed-app-detail-meta { display: flex; flex-wrap: wrap; gap: 24px; margin: 0; padding: 0 0 14px; border-bottom: 1px solid #e3e7ee; }
+.signed-app-detail-meta div { display: grid; gap: 4px; }
+.signed-app-detail-meta dt { color: #8b93a1; font-size: 11px; }
+.signed-app-detail-meta dd { margin: 0; color: #344054; font-size: 13px; }
+.signed-app-detail h2 { margin: 0; font-size: 15px; }
+.signed-app-security-preview { display: grid; gap: 14px; padding: 16px; border-radius: 10px; background: #eef1f5; }
+.signed-app-security-preview-heading { display: flex; align-items: center; gap: 12px; }
+.signed-app-security-preview-heading > div { display: grid; gap: 4px; }
+.signed-app-security-preview-heading span { color: #718096; font-size: 12px; }
+.signed-app-security-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.signed-app-security-preview-grid > div { display: grid; gap: 4px; padding: 12px; border: 1px solid #dce3ed; border-radius: 8px; background: #fff; }
+.signed-app-security-preview-grid strong { color: #344054; font-size: 12px; }
+.signed-app-security-preview-grid small { color: #7b8491; font-size: 11px; }
+.signed-app-security-dot { width: 7px; height: 7px; border-radius: 50%; background: #278b62; box-shadow: 0 0 0 3px #278b6218; }
+.signed-app-security-preview > p, .signed-app-detail-description, .signed-app-detail-note { margin: 0; color: #475467; font-size: 12px; line-height: 1.6; }
+.signed-app-detail-note { color: #7a8492; }
+.signed-app-generic-preview { display: grid; justify-items: center; gap: 8px; padding: 25px; border-radius: 10px; background: #eef1f5; color: #556070; }
+.signed-app-generic-preview span { font-size: 12px; }
 .signed-app-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .signed-app-consent { background: #f0f6ff; }
 .signed-app-result ul { margin: 6px 0 0; padding-left: 18px; }
@@ -242,6 +304,24 @@
   .workspace-preview-actions > div { width: 88px; min-height: 78px; gap: 6px; font-size: 12px; }
   .download-preview-details { white-space: normal; }
   .download-preview-rate { gap: 2px; font-size: 10px; }
+}
+
+@container (max-width: 700px) {
+  .signed-app-feature { min-height: 170px; }
+  .signed-app-feature-art > div { display: none; }
+  .signed-app-detail-meta { gap: 14px; }
+  .signed-app-actions--detail { gap: 5px; }
+}
+
+@container (max-width: 480px) {
+  .signed-app-center .app-preview-content { padding: 8px; }
+  .signed-app-feature { grid-template-columns: minmax(0, 1fr); min-height: 150px; padding: 14px; }
+  .signed-app-feature-art { display: none; }
+  .signed-app-list { grid-template-columns: minmax(0, 1fr); }
+  .signed-app-detail-hero { gap: 10px; }
+  .signed-app-icon--large { width: 64px; height: 64px; border-radius: 13px; }
+  .signed-app-security-preview-grid { grid-template-columns: minmax(0, 1fr); }
+  .signed-app-detail-meta { gap: 10px; }
 }
 
 @media (forced-colors: active) {
