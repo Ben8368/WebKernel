@@ -39,9 +39,11 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   function publish(sequence, entry, revokedManifestDigests = []) {
     return signAppDocument({ ...initialDocument, sequence, apps: [entry], revokedManifestDigests }, privateKey);
   }
-  function version(version, source, capabilities = ['sample.read']) {
+  function version(version, source, capabilities = ['host.capabilities', 'sample.records']) {
+    const hostApiVersion = capabilities.includes('sample.read') ? 1 : 3;
     const manifest = signAppDocument({
-      schemaVersion: 1, type: 'app-package', id: initialEntry.id, version, minimumHostVersion: '0.1.0', hostApiVersion: 1,
+      schemaVersion: 1, type: 'app-package', id: initialEntry.id, version, minimumHostVersion: '0.1.0', hostApiVersion,
+      runtime: hostApiVersion === 1 ? undefined : 'javascript',
       capabilities, entry: { file: 'app.js', size: source.length, sha256: digest(source) },
     }, privateKey);
     const base = `${repo}app-${initialEntry.id}-v${version}`;
@@ -134,8 +136,31 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     assert.equal(await button('安装').count(), 0);
     index = initialCatalog;
     await refresh();
+    await button('查看安全中心详情').click();
+    await visible('应用介绍');
+    await visible('隔离运行');
+    await button('已安装').click();
+    await visible('暂无已安装应用。');
+    await page.locator('.app-preview-side').getByRole('button', { name: '全部应用', exact: true }).click();
+    await button('查看安全中心详情').click();
+    await button('实用效率').click();
+    await page.getByRole('heading', { name: '实用效率', exact: true }).waitFor();
+    await button('查看安全中心详情').click();
+    await button('最新发布').click();
+    await page.getByRole('heading', { name: '最新发布', exact: true }).waitFor();
+    await button('查看安全中心详情').click();
+    const search = page.getByRole('textbox', { name: '搜索应用', exact: true });
+    await search.fill('不存在的应用');
+    await visible('没有符合条件的应用。');
+    await search.fill('安全中心');
+    await button('查看安全中心详情').click();
+    await visible('应用介绍');
+    await button('返回应用列表').click();
     await button('安装').press('Enter');
-    await visible('读取内置的合成测试数据');
+    const initialConsent = page.getByRole('alertdialog');
+    await initialConsent.waitFor();
+    await initialConsent.getByRole('button', { name: '授权并安装', exact: true }).waitFor();
+    await initialConsent.getByRole('button', { name: '拒绝授权', exact: true }).waitFor();
     assert.equal(await button('拒绝授权').evaluate(element => element === document.activeElement), true);
     await button('拒绝授权').press('Enter');
     await visible('已拒绝授权，安装已取消。');
@@ -144,62 +169,69 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('安装').click();
     await button('授权并安装').click();
     await button('运行').click();
-    await visible('测试记录 A · 3 条');
+    await visible('安全能力概览');
+    await visible('合成测试数据 · 5 条');
 
-    const updatedSource = Buffer.from(initialSource.toString().replace('合成数据汇总', '更新后的合成数据'));
-    const updated = version('1.1.0', updatedSource);
+    const updatedSource = Buffer.from(initialSource.toString().replace('安全能力概览', '更新后的安全能力概览'));
+    const updated = version('1.2.0', updatedSource);
     index = publish(2, updated);
     const updatedPath = `${repo}app-${updated.id}-v${updated.version}/app.js`;
     assets.set(updatedPath, Buffer.alloc(updatedSource.length, 32));
     await refresh();
-    await button('更新至 1.1.0').click();
+    await button('更新至 1.2.0').click();
     await visible('应用脚本的大小或 SHA-256 校验失败。');
-    await assertLocal('1.0.0');
+    await assertLocal('1.1.0');
     assets.set(updatedPath, updatedSource);
-    await button('更新至 1.1.0').click();
+    await button('更新至 1.2.0').click();
     const consent = page.getByRole('alertdialog');
     await consent.waitFor();
     index = publish(3, updated, [updated.manifestSha256]);
     await refresh();
     await consent.waitFor({ state: 'hidden' });
-    const approved = version('1.1.1', updatedSource);
+    const approved = version('1.2.1', updatedSource);
     index = publish(4, approved, [updated.manifestSha256]);
     await refresh();
-    await button('更新至 1.1.1').click();
+    await button('更新至 1.2.1').click();
     await button('授权并安装').click();
     await button('运行').click();
-    await visible('更新后的合成数据');
+    await visible('更新后的安全能力概览');
     assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '0.2.0');
     assert.equal(page.url(), workspace);
 
     await button('停用').click();
-    await visible('已安装 1.1.1 · 已停用');
+    await visible('已安装 1.2.1 · 已停用');
     assert.ok(await button('运行').isDisabled());
     await page.reload();
     await page.locator('#desktop-app-center').click();
-    await visible('已安装 1.1.1 · 已停用');
+    await visible('已安装 1.2.1 · 已停用');
     await button('启用').click();
-    await visible('已安装 1.1.1 · 已启用');
+    await visible('已安装 1.2.1 · 已启用');
 
-    const denied = version('1.2.0', initialSource, []);
+    const legacySource = Buffer.from(`self.onmessage = ({ data }) => {
+      if (data.type === 'start') self.postMessage({ type: 'request', requestId: 1, method: 'sample.read' });
+      else if (data.type === 'response' && data.requestId === 1) self.postMessage({
+        type: 'error', message: data.error ? '读取测试数据的权限已拒绝。' : '意外读取到数据。',
+      });
+    };`);
+    const denied = version('1.3.0', legacySource, []);
     const firstRevocation = [updated.manifestSha256];
     const revocations = [...firstRevocation, denied.manifestSha256];
     index = publish(5, denied, firstRevocation);
     await refresh();
-    await button('更新至 1.2.0').click();
+    await button('更新至 1.3.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('读取测试数据的权限已拒绝。');
 
     index = publish(6, denied, revocations);
     await refresh();
-    await visible('已安装 1.2.0 · 已撤销');
+    await visible('已安装 1.3.0 · 已撤销');
     assert.ok(await button('运行').isDisabled());
     index = publish(5, denied, firstRevocation);
     await refresh();
     await visible('应用目录版本已回退，或同一序号包含不同内容。');
 
-    const isolationProbe = version('1.3.0', Buffer.from(`self.onmessage = async () => {
+    const isolationProbe = version('1.4.0', Buffer.from(`self.onmessage = async () => {
       let blocked = false;
       try { await fetch('https://example.invalid/sandbox-probe'); } catch { blocked = true; }
       self.postMessage({ type: 'result', title: self.location.origin === 'null' && !globalThis.chrome?.runtime && blocked
@@ -207,24 +239,24 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     };`), []);
     index = publish(7, isolationProbe, revocations);
     await refresh();
-    await button('更新至 1.3.0').click();
+    await button('更新至 1.4.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('沙箱隔离验证通过');
     assert.equal(sandboxNetworkAttempts, 0);
 
-    const sparse = version('1.4.0', Buffer.from("self.onmessage = () => self.postMessage({type: 'result', title: '空槽', rows: Array(1)});"), []);
+    const sparse = version('1.5.0', Buffer.from("self.onmessage = () => self.postMessage({type: 'result', title: '空槽', rows: Array(1)});"), []);
     index = publish(8, sparse, revocations);
     await refresh();
-    await button('更新至 1.4.0').click();
+    await button('更新至 1.5.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('应用返回了无效的测试结果。');
 
-    const loop = version('1.5.0', Buffer.from('self.onmessage = () => { while (true) {} };'), []);
+    const loop = version('1.6.0', Buffer.from('self.onmessage = () => { while (true) {} };'), []);
     index = publish(9, loop, revocations);
     await refresh();
-    await button('更新至 1.5.0').click();
+    await button('更新至 1.6.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await button('刷新目录').click({ timeout: 3000 });
@@ -241,7 +273,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await assertLocal(null);
 
     const packages = await buildAppDistribution({ key: rotation.privateKey, sequence: 10, output: generated });
-    const app = packages.find(bundle => bundle.entry.id === 'host-capabilities');
+    const app = packages.find(bundle => bundle.entry.id === 'sandbox-sample');
     for (const file of ['app-manifest.json', 'app.js']) {
       assets.set(`${repo}${app.tag}/${file}`, await readFile(join(generated, app.tag, file)));
     }
@@ -253,6 +285,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('安装').click();
     await button('授权并安装').click();
     await button('运行').click();
+    await visible('安全能力概览');
     await visible('标签页 · 支持');
     await visible('合成测试数据 · 5 条');
 
