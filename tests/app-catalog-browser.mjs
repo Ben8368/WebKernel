@@ -43,6 +43,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const hostApiVersion = capabilities.includes('sample.read') ? 1 : 3;
     const manifest = signAppDocument({
       schemaVersion: 1, type: 'app-package', id: initialEntry.id, version, minimumHostVersion: '0.1.0', hostApiVersion,
+      runtime: hostApiVersion === 1 ? undefined : 'javascript',
       capabilities, entry: { file: 'app.js', size: source.length, sha256: digest(source) },
     }, privateKey);
     const base = `${repo}app-${initialEntry.id}-v${version}`;
@@ -140,7 +141,10 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await visible('隔离运行');
     await button('返回应用列表').click();
     await button('安装').press('Enter');
-    await visible('查看浏览器适配层支持的功能、在本次运行中读取内置的合成测试记录');
+    const initialConsent = page.getByRole('alertdialog');
+    await initialConsent.waitFor();
+    await initialConsent.getByRole('button', { name: '授权并安装', exact: true }).waitFor();
+    await initialConsent.getByRole('button', { name: '拒绝授权', exact: true }).waitFor();
     assert.equal(await button('拒绝授权').evaluate(element => element === document.activeElement), true);
     await button('拒绝授权').press('Enter');
     await visible('已拒绝授权，安装已取消。');
@@ -149,7 +153,8 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('安装').click();
     await button('授权并安装').click();
     await button('运行').click();
-    await visible('测试记录 A · 3 条');
+    await visible('安全能力概览');
+    await visible('合成测试数据 · 5 条');
 
     const updatedSource = Buffer.from(initialSource.toString().replace('安全能力概览', '更新后的安全能力概览'));
     const updated = version('1.2.0', updatedSource);

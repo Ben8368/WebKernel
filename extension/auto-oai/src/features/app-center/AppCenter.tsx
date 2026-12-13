@@ -244,6 +244,9 @@ export default function AppCenter() {
         <strong>应用中心{detail ? ` / ${appTitle(detail)}` : ''}</strong>
         <button ref={refreshButton} className="app-tool-button" type="button" disabled={busy} onClick={() => void perform(refresh)}><LineIcon name="refresh" />刷新目录</button>
       </header>
+      {output && <section className="signed-app-result" aria-label="安全中心运行结果">
+        <strong>{output.title}</strong><ul>{output.rows.map((row, index) => <li key={index}>{row}</li>)}</ul>
+      </section>}
       {catalogError && <p role="alert" className="signed-app-error">{catalogError}</p>}
       {feedback && <p role="status" className="signed-app-feedback">{feedback}</p>}
       {candidate && <section className="signed-app-consent" role="alertdialog" aria-label="应用权限" aria-describedby="app-capabilities">
@@ -284,9 +287,6 @@ export default function AppCenter() {
         <p className="signed-app-detail-description">{appDescription(detail)}</p>
         {detail.id === 'sandbox-sample' && <p className="signed-app-detail-note">此应用仅展示扩展工作台的隔离执行与权限能力，不提供病毒扫描或 NAS 文件扫描。</p>}
         {running === detail.id && <div className="signed-app-result" role="status">应用正在启动或运行…</div>}
-        {output && <section className="signed-app-result" aria-label="安全中心运行结果">
-          <strong>{output.title}</strong><ul>{output.rows.map((row, index) => <li key={index}>{row}</li>)}</ul>
-        </section>}
       </div> : <>
         {view === 'all' && category === '全部' && !query && securityCenter && <button type="button" className="signed-app-feature" onClick={() => setSelectedId(securityCenter.id)}>
           <div className="signed-app-feature-copy"><span>WebOS 精选应用</span><strong>安全中心</strong><p>查看沙箱与浏览器能力状态，了解每个应用获得的授权范围。</p><em>查看应用详情 <LineIcon name="arrowRight" /></em></div>
