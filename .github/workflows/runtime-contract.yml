@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   runtime-contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,5 +46,6 @@ jobs:
           npm install --prefix "$playwright_dir" --no-save --no-audit --no-fund playwright@1.58.2
           export PLAYWRIGHT_MODULE="$playwright_dir/node_modules/playwright"
           node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
-          export CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
+          CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
+          export CHROMIUM_EXECUTABLE
           node --test tests/app-catalog-browser.mjs tests/location-app-browser.mjs
