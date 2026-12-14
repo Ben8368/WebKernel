@@ -32,14 +32,16 @@ test('内核源码不能引用具体应用、站点或 Shell', async () => {
   }
 });
 
-test('权限声明与控制面板一致，拒绝未登记和必选权限', async t => {
+test('可选权限声明与内核登记一致，拒绝未登记和必选权限', async t => {
   const manifest = JSON.parse(await readFile('extension/manifest.json'));
   assert.deepEqual(Object.keys(permissionLabels).sort(), manifest.optional_permissions.sort());
   globalThis.chrome = { runtime: { getManifest: () => manifest }, permissions: { request: request => request } };
   t.after(() => delete globalThis.chrome);
   assert.deepEqual(changePermission('<all_urls>', true), { origins: ['<all_urls>'] });
   assert.deepEqual(changePermission('history', true), { permissions: ['history'] });
-  for (const key of ['constructor', 'storage', 'debugger']) assert.throws(() => changePermission(key, true));
+  for (const key of ['constructor', 'storage', 'debugger', 'unlimitedStorage']) {
+    assert.throws(() => changePermission(key, true));
+  }
 });
 
 test('租约有上限且异常时释放，离屏文档串行创建并清理', async t => {

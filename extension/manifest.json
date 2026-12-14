@@ -2,7 +2,6 @@
   "manifest_version": 3,
   "name": "WebOS",
   "short_name": "WebOS",
-  "version": "0.1.0",
   "description": "WebOS 工作台",
   "minimum_chrome_version": "120",
   "content_security_policy": {
@@ -62,7 +61,6 @@
     "topSites",
     "management",
     "webRequest",
-    "unlimitedStorage",
     "clipboardWrite",
     "contextMenus"
   ]

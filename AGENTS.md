@@ -29,7 +29,7 @@
 ## 构建与发布
 
 - 扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下加载。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。
-- 版本号只改 `package.json`，构建时写入 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
+- 以 `package.json` 为扩展版本来源。用 `npm version <版本> --no-git-tag-version` 同步锁文件，构建时把版本写入产物的 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
 - `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `WebOS-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
 - Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
 - 未签名的开发构建可用于操作工作台。后台网站核验使用已登记且租期有效的签名发布构建。
