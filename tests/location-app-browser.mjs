@@ -112,10 +112,27 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const adapterBundles = packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id));
   const siteApplications = adapterBundles.map(({ entry: { id, version, manifestSha256 } }) => ({ id, version, manifestSha256 }))
     .sort((a, b) => ['xhs-adapter', 'doubao-adapter'].indexOf(a.id) - ['xhs-adapter', 'doubao-adapter'].indexOf(b.id));
+  const nextSiteAdapters = [];
   for (const pkg of adapterBundles) {
-    assets.set(repo + pkg.tag + '/app-manifest.json', await readFile(join(generated, pkg.tag, 'app-manifest.json')));
-    assets.set(repo + pkg.tag + '/site-adapter.json', await readFile(join(generated, pkg.tag, 'site-adapter.json')));
+    const manifestSource = await readFile(join(generated, pkg.tag, 'app-manifest.json'));
+    const adapterSource = await readFile(join(generated, pkg.tag, 'site-adapter.json'));
+    assets.set(repo + pkg.tag + '/app-manifest.json', manifestSource);
+    assets.set(repo + pkg.tag + '/site-adapter.json', adapterSource);
+    if (pkg.entry.id === 'xhs-adapter') {
+      const definition = JSON.parse(adapterSource);
+      definition.operations.readSearchCovers.card = 'section.signed-note-item';
+      const nextSource = Buffer.from(JSON.stringify(definition));
+      const nextManifest = signAppDocument({ ...unpack(manifestSource), version: '1.1.0',
+        entry: { file: 'site-adapter.json', size: nextSource.length, sha256: hash(nextSource) } }, privateKey);
+      const nextEntry = { ...pkg.entry, version: '1.1.0', manifestSha256: hash(nextManifest) };
+      const nextTag = `app-${nextEntry.id}-v${nextEntry.version}`;
+      assets.set(repo + nextTag + '/app-manifest.json', nextManifest);
+      assets.set(repo + nextTag + '/site-adapter.json', nextSource);
+      nextSiteAdapters.push(nextEntry);
+    } else nextSiteAdapters.push(pkg.entry);
   }
+  const nextSiteApplications = nextSiteAdapters.map(({ id, version, manifestSha256 }) => ({ id, version, manifestSha256 }))
+    .sort((a, b) => ['xhs-adapter', 'doubao-adapter'].indexOf(a.id) - ['xhs-adapter', 'doubao-adapter'].indexOf(b.id));
   const initialCatalog = await readFile(join(generated, 'catalog.json'));
   const pathV1 = join(generated, bundle.tag);
   const initialManifest = await readFile(join(pathV1, 'app-manifest.json'));
@@ -325,7 +342,8 @@ taskServices.readChat = async (...args) => {
       release: await (await fetch(chrome.runtime.getURL('build-meta.json'))).json(),
     }));
     assets.set(catalogUrl, signAppDocument({
-      ...catalog, sequence: 2, apps: catalog.apps.map(entry => entry.id === v2Entry.id ? v2Entry : entry),
+      ...catalog, sequence: 2, apps: catalog.apps.map(entry =>
+        entry.id === v2Entry.id ? v2Entry : nextSiteAdapters.find(adapter => adapter.id === entry.id) ?? entry),
     }, privateKey));
     assets.delete(repo + bundle.tag + '/app-manifest.json');
     assets.delete(repo + bundle.tag + '/location-check.json');
@@ -354,7 +372,7 @@ taskServices.readChat = async (...args) => {
     const fresh = await start(newPlace);
     assert.deepEqual(fresh.application, { id: v2Entry.id, version: v2, manifestSha256: v2Entry.manifestSha256 });
     assert.deepEqual(fresh.core, old.core);
-    assert.deepEqual(fresh.siteApplications, siteApplications);
+    assert.deepEqual(fresh.siteApplications, nextSiteApplications);
     const newTab = await sentFrom(fresh);
     const closed = newTab.waitForEvent('close', { timeout: 10_000 });
     const sends = await newTab.evaluate(token => {
