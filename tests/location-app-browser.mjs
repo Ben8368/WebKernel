@@ -196,8 +196,9 @@ Object.assign(window, {
     const catalog = await refreshCatalog();
     const state = await installedApps();
     for (const id of ['xhs-adapter', 'doubao-adapter']) {
-      if (state.apps.some(app => app.entry.id === id && app.enabled)) continue;
-      const adapter = await prepareApp(catalog.apps.find(item => item.id === id));
+      const entry = catalog.apps.find(item => item.id === id);
+      if (state.apps.some(app => app.entry.id === id && app.entry.version === entry.version && app.enabled)) continue;
+      const adapter = await prepareApp(entry);
       await installApp(adapter, []);
     }
     const entry = catalog.apps.find(item => item.id === 'location-check');
