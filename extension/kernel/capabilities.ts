@@ -1,10 +1,13 @@
+import { bindings } from '@product/bindings';
+import { registryLabels } from './registry';
 import { browserFeatures } from '../hal/browser';
 
-export type Capability = 'sample.read' | 'location.check' | 'host.capabilities' | 'sample.records';
+export type Capability = string;
 
 export const capabilityLabels: Record<Capability, string> = {
+  ...registryLabels,
   'sample.read': '读取内置的合成测试数据',
-  'location.check': '使用内置网站驱动和签名 Wasm 执行地点核验',
+  ...Object.assign({}, ...bindings.map(rule => 'labels' in rule ? rule.labels : {})),
   'host.capabilities': '查看浏览器适配层支持的功能',
   'sample.records': '在本次运行中读取内置的合成测试记录',
 };

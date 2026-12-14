@@ -5,10 +5,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { assertCoreReady, getCorePrompt, parseCoreReply } from "../extension/lib/core-client";
+import { assertCoreReady } from "../extension/lib/core-client";
+import { getCorePrompt, parseCoreReply } from "../.product/apps/location-check/src/core";
 
 test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
-  const core = resolve(process.env.CORE_WORKSPACE || "vendor/WebOS");
+  const core = resolve(process.env.CORE_WORKSPACE || "../WebOS");
   const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const json = async path => JSON.parse(await readFile(path, "utf8"));
@@ -39,6 +40,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
     env: {
       ...process.env,
       GITHUB_EVENT_NAME: "release",
+      GITHUB_SHA: '1'.repeat(40), WEBOS_SHA: '2'.repeat(40),
       GITHUB_EVENT_PATH: eventPath,
       BUILD_SIGNING_PRIVATE_KEY_B64: privateKeyB64,
       CORE_RUNTIME_PUBLIC_KEY_B64: publicKeyB64,

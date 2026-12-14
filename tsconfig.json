@@ -5,15 +5,89 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "paths": {
-      "auto-oai-src/*": ["./extension/auto-oai/src/*"],
-      "webos-apps/*": ["./vendor/WebOS/apps/*"]
+      "@os/*": [
+        "./.product/*"
+      ],
+      "@webos/*": [
+        "./.product/packages/*"
+      ],
+      "@product/*": [
+        "./.product/generated/*"
+      ],
+      "@kernel/browser": [
+        "./extension/hal/browser"
+      ],
+      "@kernel/downloads": [
+        "./extension/hal/downloads"
+      ],
+      "@kernel/packages": [
+        "./extension/app-catalog/manager"
+      ],
+      "@kernel/protocol": [
+        "./extension/app-catalog/protocol"
+      ],
+      "@kernel/sandbox": [
+        "./extension/app-catalog/sandbox"
+      ],
+      "@kernel/capabilities": [
+        "./extension/kernel/capabilities"
+      ],
+      "@kernel/versions": [
+        "./extension/lib/core-config"
+      ],
+      "@kernel/wasm": [
+        "./extension/lib/core-client"
+      ],
+      "@kernel/ipc": [
+        "./extension/kernel/workspace-ipc"
+      ],
+      "@kernel/tasks": [
+        "./extension/kernel/task-runtime"
+      ],
+      "@kernel/persistence": [
+        "./extension/kernel/task-storage"
+      ],
+      "@kernel/errors": [
+        "./extension/kernel/errors"
+      ],
+      "@kernel/signatures": [
+        "./extension/lib/signed-distribution"
+      ],
+      "@kernel/releases": [
+        "./extension/lib/release-source"
+      ],
+      "@kernel/build": [
+        "./extension/lib/build-metadata"
+      ],
+      "@kernel/time": [
+        "./extension/lib/release-time.mjs"
+      ],
+      "@kernel/access": [
+        "./extension/kernel/permissions"
+      ],
+      "@kernel/power": [
+        "./extension/kernel/power"
+      ]
     },
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["chrome"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "chrome"
+    ],
     "allowJs": false,
     "strict": false,
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["extension/**/*.ts", "extension/**/*.tsx"]
+  "include": [
+    "extension/**/*.ts",
+    ".product/**/*.ts",
+    ".product/**/*.tsx"
+  ],
+  "exclude": [
+    ".product/tests"
+  ]
 }

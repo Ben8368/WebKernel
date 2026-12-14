@@ -1,5 +1,6 @@
 import { appStorageKey, installedApps, type authorizeLaunch, type InstalledSnapshot } from './manager';
 import { createSandboxCapabilities } from '../kernel/capabilities';
+import { bindCapabilities } from '../kernel/registry';
 import { createSandboxMessageReader, type SampleResult } from './sandbox-messages';
 
 export type { SampleResult } from './sandbox-messages';
@@ -51,6 +52,11 @@ export async function runSandboxApp(
         && !current(changes[appStorageKey].newValue as InstalledSnapshot | undefined)) abort();
     }
 
+    const invoke = bindCapabilities(id, capabilities, async () => {
+      const installed = current(await installedApps());
+      return !!installed && !done && Date.now() < expires;
+    });
+
     async function handle(message: unknown) {
       if (done) return;
       const data = readMessage(message);
@@ -60,7 +66,9 @@ export async function runSandboxApp(
       switch (data?.type) {
         case 'request': {
           const { requestId, method } = data;
-          const result = session.invoke(method, data.args, state.grants);
+          const local = session.invoke(method, data.args, state.grants);
+          const result = 'error' in local ? await invoke(method, data.args) : local;
+          if (done || Date.now() >= expires || !current(await installedApps())) return finish(stopError());
           channel.port1.postMessage({ type: 'response', requestId, ...result });
           break;
         }

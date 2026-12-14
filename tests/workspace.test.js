@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/auto-oai/src/platform/browser/browserDownloads.ts'
-import { healthScore, healthStatus } from '../extension/auto-oai/src/shell/right-panel/utils.ts'
+import { cancelBrowserDownload, listActiveDownloads, startBrowserDownload } from '../extension/hal/downloads.ts'
+import { healthScore, healthStatus } from '../.product/shell/right-panel/utils.ts'
 
 test('the toolbar reuses the workspace during startup and after load, but not subsequent navigations', async t => {
   const workspaceUrl = 'chrome-extension://autooai/workspace.html'

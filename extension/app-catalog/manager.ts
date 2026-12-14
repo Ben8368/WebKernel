@@ -67,7 +67,7 @@ export async function installApp(candidate: InstallCandidate, granted: Capabilit
       throw new PlatformError('APP_UNAVAILABLE', '应用目录已变化，请刷新后再安装。');
     }
     const previous = state.apps.find(app => app.entry.id === id);
-    if (!previous && state.apps.length >= 16) throw new Error('已达到应用安装数量上限。');
+    if (!previous && state.apps.length >= 128) throw new Error('已达到应用安装数量上限。');
     if (previous?.entry.version === artifact.entry.version && previous.entry.manifestSha256 !== manifestSha256) {
       throw new Error('同一应用版本的签名清单已改变。');
     }

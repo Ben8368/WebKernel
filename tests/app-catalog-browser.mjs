@@ -16,7 +16,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('Chromium installs, updates, stops, and uninstalls signed apps and refuses invalid input', { timeout: 100_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const core = resolve(process.env.CORE_WORKSPACE || 'vendor/WebOS');
+  const core = resolve(process.env.CORE_WORKSPACE || '../WebOS');
   const { buildAppDistribution, buildSampleDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-app-catalog-test-'));
   let context;
@@ -56,7 +56,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   invalidSignature.signature = (invalidSignature.signature.startsWith('A') ? 'B' : 'A') + invalidSignature.signature.slice(1);
   let index = Buffer.from(JSON.stringify(invalidSignature));
 
-  for (const name of ['extension', 'scripts', 'package.json', 'vendor/WebOS/apps']) {
+  for (const name of ['extension', 'scripts', 'package.json', '.product', 'tsconfig.json']) {
     await cp(new URL(`../${name}`, import.meta.url), join(root, name), { recursive: true });
   }
   await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -68,7 +68,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       CORE_APP_ROTATION_PUBLIC_KEY_B64: rotation.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
     },
   });
-  const extension = join(root, 'dist', 'WebVPS');
+  const extension = join(root, 'dist', 'WebOS');
   context = await chromium.launchPersistentContext(join(root, 'profile'), {
     executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
     headless: true,
@@ -93,6 +93,14 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   await page.goto(workspace);
   const desktop = page.getByRole('navigation', { name: '桌面应用' });
   await desktop.waitFor();
+  const controls = page.locator('.kernel-controls');
+  await controls.locator('summary').click();
+  await controls.getByText(/任务租约/).waitFor();
+  assert.equal(await controls.getByLabel('所有网站').isChecked(), false);
+  await controls.getByLabel('调度策略').selectOption('eco');
+  await page.waitForFunction(async () => (await chrome.storage.local.get('kernelPower')).kernelPower === 'eco');
+  await controls.getByLabel('调度策略').selectOption('balanced');
+  await controls.locator('summary').click();
   assert.deepEqual(await desktop.getByRole('button').allTextContents(), ['应用中心']);
   for (const height of [420, 560]) {
     await page.setViewportSize({ width: 1000, height });

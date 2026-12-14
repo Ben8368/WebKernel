@@ -48,7 +48,7 @@ export async function verifyCatalog(text: string, now = Date.now()): Promise<Cat
     throw new PlatformError('CATALOG_EXPIRED', '应用目录有效期无效或已过期。');
   }
   const { sequence, apps, revokedManifestDigests } = document;
-  if (!Number.isSafeInteger(sequence) || sequence < 1 || !Array.isArray(apps) || apps.length > 16
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || !Array.isArray(apps) || apps.length > 128
     || !apps.every(isEntry) || new Set(apps.map(entry => entry.id)).size !== apps.length
     || !Array.isArray(revokedManifestDigests) || revokedManifestDigests.length > 256
     || new Set(revokedManifestDigests).size !== revokedManifestDigests.length
@@ -61,7 +61,7 @@ export async function verifyCatalog(text: string, now = Date.now()): Promise<Cat
 export async function fetchCatalog() {
   if (!__CORE_APP_PUBLIC_KEY_B64__) throw new Error('此构建未配置 Core 应用签名公钥。');
   const error = '签名应用目录暂不可用。';
-  const body = await downloadSignedFile(catalogUrl, 64 * 1024, true, error).catch(cause => {
+  const body = await downloadSignedFile(catalogUrl, 256 * 1024, true, error).catch(cause => {
     throw new PlatformError('CATALOG_UNAVAILABLE', error, { cause });
   });
   return verifyCatalog(body);
@@ -73,15 +73,9 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
   }
   const { document } = await signedBody(manifestText, 'app-package');
   const { entry: file, capabilities, minimumHostVersion, dependencies } = document;
-  const runtime = resolveRuntime(entry.id, document.runtime, document.hostApiVersion, file?.file, capabilities);
+  const runtime = resolveRuntime(entry.id, entry.version, document.runtime, document.hostApiVersion,
+    file?.file, capabilities, dependencies === undefined ? [] : dependencies);
   if (document.id !== entry.id || document.version !== entry.version || !runtime
-    || entry.id === 'location-check' && compareVersions(entry.version, '1.1.0') >= 0 && !Array.isArray(dependencies)
-    || (dependencies !== undefined && (!Array.isArray(dependencies) || dependencies.length > 4
-      || new Set(dependencies).size !== dependencies.length || dependencies.some(value => typeof value !== 'string'
-        || !/^[a-z][a-z0-9-]{0,39}$/.test(value))
-      || entry.id !== 'location-check' && dependencies.length !== 0
-      || entry.id === 'location-check' && (dependencies.length !== 2
-        || !dependencies.includes('xhs-adapter') || !dependencies.includes('doubao-adapter'))))
     || typeof minimumHostVersion !== 'string' || !versionPattern.test(minimumHostVersion)
     || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 64 * 1024
     || typeof file.sha256 !== 'string' || !digestPattern.test(file.sha256)) {

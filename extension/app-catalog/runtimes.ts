@@ -1,54 +1,42 @@
-import type { Capability } from '../kernel/capabilities';
-import { locationAppId, readLocationDefinition } from '../location-check/definition';
-import { readSiteAdapter } from '../location-check/site-adapters';
+import { bindings } from '@product/bindings';
+import { registryLabels } from '../kernel/registry';
+import { compareVersions } from '../lib/core-config';
 
-const runtimes = {
-  javascript: {
-    supports: (api: unknown) => api === 1 || api === 3,
-    file: 'app.js',
-    accepts: (id: string, capabilities: unknown[], api: unknown) =>
-      id !== locationAppId && (api === 1
-        ? capabilities.every(capability => capability === 'sample.read')
-        : capabilities.every(capability => capability === 'host.capabilities' || capability === 'sample.records')),
-    read: (source: string) => ({ runtime: 'javascript' as const, source }),
-  },
-  desktop: {
-    supports: (api: unknown) => api === 4,
-    file: 'desktop.json',
-    accepts: (id: string, capabilities: unknown[]) =>
-      (id === 'workspace-settings' || id === 'fetcher') && capabilities.length === 0,
-    read(source: string, id: string) {
+type Binding = {
+  id: string; runtime: string; hostApiVersion: number; entry: string;
+  capabilities: string[]; dependencies: string[]; legacyBefore?: string;
+  validate?: (source: string, id: string) => unknown;
+};
+const profiles = new Map<string, Binding>(bindings.map(rule => [rule.id, rule]));
+function same(values: unknown, expected: string[]) {
+  return Array.isArray(values) && values.length === expected.length && new Set(values).size === values.length
+    && values.every(value => typeof value === 'string' && expected.includes(value));
+}
+
+export function resolveRuntime(id: string, version: string, runtime: unknown, api: unknown,
+  file: unknown, capabilities: unknown, dependencies: unknown) {
+  const rule = profiles.get(id);
+  const name = runtime === undefined ? (api === 1 ? 'javascript' : api === 2 ? 'workflow' : undefined) : runtime;
+  if (name === 'javascript') {
+    const allowed = api === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records', ...Object.keys(registryLabels)];
+    if ((rule && rule.runtime !== name) || (api !== 1 && api !== 3) || file !== 'app.js'
+      || !Array.isArray(capabilities) || capabilities.some(c => !allowed.includes(c))
+      || new Set(capabilities).size !== capabilities.length || !same(dependencies, [])) return;
+    return { capabilities: capabilities as string[], read: (source: string) => ({ runtime: 'javascript', source } as const) };
+  }
+  if (!rule || rule.runtime !== name || rule.hostApiVersion !== api || rule.entry !== file
+    || !same(capabilities, rule.capabilities)) return;
+  const legacy = rule.legacyBefore && compareVersions(version, rule.legacyBefore) < 0;
+  if (!same(dependencies, legacy ? [] : rule.dependencies)) return;
+  return { capabilities: rule.capabilities, read(source: string) {
+    if (name === 'desktop') {
       if (JSON.parse(source)?.app !== id) throw new Error('桌面应用入口不匹配。');
       return { runtime: 'desktop', windowId: id } as const;
-    },
-  },
-  workflow: {
-    supports: (api: unknown) => api === 2,
-    file: 'location-check.json',
-    accepts: (id: string, capabilities: unknown[]) =>
-      id === locationAppId && capabilities.length === 1 && capabilities[0] === 'location.check',
-    read: (source: string) => ({
-      runtime: 'workflow', windowId: locationAppId, definition: readLocationDefinition(source),
-    } as const),
-  },
-  'site-adapter': {
-    supports: (api: unknown) => api === 5,
-    file: 'site-adapter.json',
-    accepts: (id: string, capabilities: unknown[]) =>
-      (id === 'xhs-adapter' || id === 'doubao-adapter') && capabilities.length === 0,
-    read: (source: string, id: string) => ({ runtime: 'site-adapter' as const, adapter: readSiteAdapter(source, id) }),
-  },
-};
-
-export function resolveRuntime(
-  id: string, runtime: unknown, apiVersion: unknown, file: unknown, capabilities: unknown,
-) {
-  // Legacy manifests have no runtime field. Their host API versions select the same handlers.
-  const name = runtime === undefined ? (apiVersion === 1 ? 'javascript' : apiVersion === 2 ? 'workflow' : undefined) : runtime;
-  if (typeof name !== 'string' || !Object.hasOwn(runtimes, name)) return undefined;
-  const handler = runtimes[name as keyof typeof runtimes];
-  if (!handler.supports(apiVersion) || handler.file !== file
-    || !Array.isArray(capabilities) || capabilities.length > 2 || new Set(capabilities).size !== capabilities.length
-    || !handler.accepts(id, capabilities, apiVersion)) return undefined;
-  return { read: (source: string) => handler.read(source, id), capabilities: capabilities as Capability[] };
+    }
+    if (!rule.validate) throw new Error('缺少本地验证器。');
+    const value = rule.validate(source, id);
+    if (name === 'workflow') return { runtime: 'workflow', windowId: id, definition: value } as const;
+    if (name === 'site-adapter') return { runtime: 'site-adapter', adapter: value } as const;
+    throw new Error('未知运行时。');
+  } };
 }
