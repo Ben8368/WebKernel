@@ -75,7 +75,13 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
   const { entry: file, capabilities, minimumHostVersion, dependencies } = document;
   const runtime = resolveRuntime(entry.id, document.runtime, document.hostApiVersion, file?.file, capabilities);
   if (document.id !== entry.id || document.version !== entry.version || !runtime
-    || (dependencies !== undefined && (!Array.isArray(dependencies) || dependencies.length !== 0))
+    || entry.id === 'location-check' && compareVersions(entry.version, '1.1.0') >= 0 && !Array.isArray(dependencies)
+    || (dependencies !== undefined && (!Array.isArray(dependencies) || dependencies.length > 4
+      || new Set(dependencies).size !== dependencies.length || dependencies.some(value => typeof value !== 'string'
+        || !/^[a-z][a-z0-9-]{0,39}$/.test(value))
+      || entry.id !== 'location-check' && dependencies.length !== 0
+      || entry.id === 'location-check' && (dependencies.length !== 2
+        || !dependencies.includes('xhs-adapter') || !dependencies.includes('doubao-adapter'))))
     || typeof minimumHostVersion !== 'string' || !versionPattern.test(minimumHostVersion)
     || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 64 * 1024
     || typeof file.sha256 !== 'string' || !digestPattern.test(file.sha256)) {
@@ -84,7 +90,8 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
   if (compareVersions(hostVersion, minimumHostVersion) < 0) {
     throw new PlatformError('HOST_INCOMPATIBLE', '此应用需要更新的 MV3 工作台。');
   }
-  return { file: file as { file: string; size: number; sha256: string }, ...runtime };
+  return { file: file as { file: string; size: number; sha256: string }, ...runtime,
+    dependencies: (dependencies ?? []) as string[] };
 }
 
 async function verifySource(source: string, file: { file: string; size: number; sha256: string }) {
@@ -107,7 +114,7 @@ export async function fetchArtifact(entry: Entry, hostVersion: string) {
 }
 
 export async function verifyArtifact(artifact: Artifact, hostVersion: string) {
-  const { file, capabilities, read } = await verifyManifest(artifact.entry, artifact.manifestText, hostVersion);
+  const { file, capabilities, read, dependencies } = await verifyManifest(artifact.entry, artifact.manifestText, hostVersion);
   await verifySource(artifact.source, file);
-  return { executable: read(artifact.source), capabilities };
+  return { executable: { ...read(artifact.source), dependencies }, capabilities };
 }

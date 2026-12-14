@@ -92,6 +92,7 @@
 }
 .rp-core-indicator[data-state='ready'] { color: #167445; }
 .rp-core-indicator[data-state='unavailable'] { color: #b4232c; }
+.rp-core-version { font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 500; opacity: .8; }
 .rp-panel-toggle[aria-expanded='false'] .rp-core-indicator { opacity: 0; pointer-events: none; }
 .rp-compact-metrics {
   width: min(218px, calc(100% - 48px));

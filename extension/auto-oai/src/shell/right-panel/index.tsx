@@ -11,7 +11,7 @@ import { compactCpuModel, formatBytes, formatCompactUptime, healthScore, healthS
 const platformNames = { win: 'Windows', mac: 'macOS', linux: 'Linux', cros: 'ChromeOS', android: 'Android', openbsd: 'OpenBSD', fuchsia: 'Fuchsia' }
 const coreCheckIntervalMs = 60_000
 
-type CoreStatus = { state: 'checking' | 'ready' | 'unavailable'; description: string }
+type CoreStatus = { state: 'checking' | 'ready' | 'unavailable'; description: string; version?: string }
 
 export function RightPanel() {
   const [isOpen, setIsOpen] = useState(() => !matchMedia('(max-width: 600px)').matches)
@@ -43,8 +43,8 @@ export function RightPanel() {
     let status: CoreStatus
     try {
       if (!globalThis.chrome?.runtime?.getManifest) throw new Error('请在已安装的扩展中检查核心状态。')
-      await assertCoreReady()
-      status = { state: 'ready', description: '核心已就绪。' }
+      const identity = await assertCoreReady()
+      status = { state: 'ready', description: `Core v${identity.coreVersion} 已就绪。`, version: identity.coreVersion }
     } catch (error) {
       status = {
         state: 'unavailable',
@@ -76,6 +76,7 @@ export function RightPanel() {
             <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
           </svg>
           核心
+          <span className="rp-core-version">{core.version ? `v${core.version}` : 'v—'}</span>
         </span>
         <span className="rp-compact-metrics" role="group" aria-label="系统和任务指标" aria-hidden={isOpen}>
             <span className="rp-compact-group rp-compact-tasks">

@@ -12,6 +12,7 @@
 | `extension/location-check/` | 地点核验任务执行、网站动作、IndexedDB 检查点及旧记录迁移 |
 | `extension/panel.ts` | 原浮窗流程，供现有回归夹具使用 |
 | `extension/adapters/xhs.ts`、`doubao.ts` | 注入小红书/豆包页面的 DOM 适配：搜索、读取封面、上传、发送、读取回复 |
+| `extension/location-check/site-adapters.ts` | 校验应用中心独立分发的小红书、豆包 JSON 适配包；工作流固定版本与清单摘要 |
 | `extension/lib/core-config.ts` | 匿名读取 Core `main` 分支的 `runtime-config.json` 并校验 |
 | `extension/lib/core-client.ts` | 下载并验签运行清单、校验 Wasm 大小与 SHA-256、调用 JSON ABI |
 | `extension/lib/build-metadata.ts`、`build-meta.json` | 发布凭证（`buildId`、`releasedAt`、`expiresAt`、签名）及本地验签 |
@@ -35,6 +36,7 @@
 ## 网页适配与任务
 
 - 只通过正常网页交互操作小红书和豆包，不调用私有接口，不绕过登录、验证码或访问限制。
+- 小红书与豆包选择器从各自签名应用包读取；新任务必须安装并启用两款适配应用。适配包只含 JSON 配置，由宿主校验后使用，不执行应用代码。
 - 网站 DOM 可能改版：适配器在找不到元素、状态不明确或上传结果不确定时返回错误并暂停任务，不要猜测或重复提交。
 - 任务状态变更后立即持久化；修改 `panel.ts` 时注意重复提交、恢复运行和失败后结果保留。
 - 新任务在后台固定 Core 版本和摘要，上传及发送前写入检查点。只有正常执行路径可提交，恢复路径按原任务编号和会话只读读取。旧存储 `locationChecker_v1` 作为 IndexedDB 首次迁移来源保留。

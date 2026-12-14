@@ -1,8 +1,8 @@
 import { readSearch } from '../adapters/xhs';
 import { doubaoPage } from '../adapters/doubao';
 import { browserPermissions, browserTabs, executeTopFrame } from '../hal/browser';
-import { requireCurrentSearchDriver, type SearchDriver } from '../drivers/xhs-search';
 import { AI_URL, searchUrl, sleep } from '../lib/workflow-data';
+import type { DoubaoAdapter, XhsAdapter } from './site-adapters';
 import { conversationUrl, selectors, siteOrigins, visionOrigin, type Chat, type Cover, type Job, type Settings } from './state';
 
 type Poll<T> = { value?: T; reason?: string };
@@ -45,19 +45,18 @@ async function bindChat(tabId: number) {
   return { tabId, documentId, url };
 }
 
-async function useChat(chat: Chat, settings: Settings, action: string, payload = {}) {
+async function useChat(chat: Chat, settings: Settings, adapter: DoubaoAdapter, action: string, payload = {}) {
   const expectedPath = action === 'reply' ? undefined : new URL(chat.url).pathname;
   const { result } = await executeTopFrame({ tabId: chat.tabId, documentIds: [chat.documentId] }, 'MAIN', doubaoPage,
-    [action, settings, { ...payload, expectedPath }]);
+    [action, { ...settings, ...adapter }, { ...payload, expectedPath }]);
   if ('error' in result && result.error) throw new Error(result.error);
   return result;
 }
 
-export async function findCovers(place: string, settings: Settings, signal: AbortSignal, driver?: SearchDriver) {
-  if (driver) await requireCurrentSearchDriver(driver);
+export async function findCovers(place: string, settings: Settings, signal: AbortSignal, adapter: XhsAdapter) {
   signal.throwIfAborted();
-  const card = settings.card === selectors.card ? driver?.card ?? settings.card : settings.card;
-  const cover = settings.cover === selectors.cover ? driver?.cover ?? settings.cover : settings.cover;
+  const card = settings.card === selectors.card ? adapter.card : settings.card;
+  const cover = settings.cover === selectors.cover ? adapter.cover : settings.cover;
   const address = searchUrl(place);
   const { id } = await browserTabs.open({ url: address, active: false });
   try {
@@ -70,7 +69,6 @@ export async function findCovers(place: string, settings: Settings, signal: Abor
     let previous = '';
     let repeats = 0;
     return await waitFor(async () => {
-      if (driver) await requireCurrentSearchDriver(driver);
       const { result } = await executeTopFrame({ tabId: id, documentIds: [documentId] }, 'ISOLATED', readSearch, [place, card, cover]);
       if (result.error) throw new Error(result.error);
       if (result.images.length !== 5) {
@@ -141,7 +139,7 @@ export async function readImage(cover: Cover, index: number, signal: AbortSignal
   return { name: `image_${index + 1}.${imageExtensions[blob.type]}`, type: blob.type, base64: btoa(parts.join('')) };
 }
 
-export async function openChat(settings: Settings, signal: AbortSignal) {
+export async function openChat(settings: Settings, adapter: DoubaoAdapter, signal: AbortSignal) {
   const { id, active } = await browserTabs.open({ url: AI_URL, active: false });
   let owned = !active;
   let firstConversation: string;
@@ -173,7 +171,7 @@ export async function openChat(settings: Settings, signal: AbortSignal) {
     const chat = await bindChat(id);
     if (conversationUrl(chat.url)) throw new Error('豆包打开了已有会话，请检查后重试。');
     await waitFor(async () => {
-      const state = await useChat(chat, settings, 'inspect');
+      const state = await useChat(chat, settings, adapter, 'inspect');
       if (!state.ready) return { reason: state.reason };
       if (state.count || state.draft?.trim()) throw new Error('豆包新聊天不为空，已保护现有草稿。');
       return { value: true };
@@ -200,29 +198,29 @@ export async function openChat(settings: Settings, signal: AbortSignal) {
   }
 }
 
-export async function prepareChat(chat: Chat, settings: Settings, files: ImageFile[], prompt: string, token: string, signal: AbortSignal) {
+export async function prepareChat(chat: Chat, settings: Settings, adapter: DoubaoAdapter, files: ImageFile[], prompt: string, token: string, signal: AbortSignal) {
   signal.throwIfAborted();
-  const upload = await useChat(chat, settings, 'upload', { files });
+  const upload = await useChat(chat, settings, adapter, 'upload', { files });
   if (!upload.triggered) throw new Error('豆包上传状态不明确。');
   let repeats = 0;
   await waitFor(async () => {
-    const state = await useChat(chat, settings, 'inspect');
+    const state = await useChat(chat, settings, adapter, 'inspect');
     if (state.count > 5) throw new Error('豆包检测到超过 5 张附件。');
     repeats = state.count === 5 && !state.busy ? repeats + 1 : 0;
     return repeats >= 3 ? { value: true } : { reason: `附件预览 ${state.count ?? 0}/5` };
   }, Date.now() + 90_000, '上传确认', signal);
   signal.throwIfAborted();
-  const filled = await useChat(chat, settings, 'fill', { prompt, token });
+  const filled = await useChat(chat, settings, adapter, 'fill', { prompt, token });
   if (!filled.filled) throw new Error('提示词未成功写入。');
   await waitFor(async () => {
-    const state = await useChat(chat, settings, 'inspect');
+    const state = await useChat(chat, settings, adapter, 'inspect');
     return state.enabled && state.count === 5 && !state.busy && state.draft?.trim() === prompt.trim()
       ? { value: true } : { reason: '等待发送按钮、提示词和 5 张附件就绪' };
   }, Date.now() + 20_000, '发送准备', signal);
 }
 
-export async function sendChat(chat: Chat, settings: Settings, token: string, prompt: string) {
-  const result = await useChat(chat, settings, 'send', { token, prompt });
+export async function sendChat(chat: Chat, settings: Settings, adapter: DoubaoAdapter, token: string, prompt: string) {
+  const result = await useChat(chat, settings, adapter, 'send', { token, prompt });
   if (!result.clicked) throw new Error('发送状态不明确。');
 }
 
@@ -254,8 +252,8 @@ export async function reconnectChat(job: Job, signal: AbortSignal, settings: Set
   return chat;
 }
 
-export async function readChat(chat: Chat, settings: Settings, token: string, originalUrl: string) {
-  const result = await useChat(chat, settings, 'reply', { token });
+export async function readChat(chat: Chat, settings: Settings, adapter: DoubaoAdapter, token: string, originalUrl: string) {
+  const result = await useChat(chat, settings, adapter, 'reply', { token });
   const address = conversationUrl(originalUrl) ?? conversationUrl(chat.url);
   if (address && conversationUrl(result.url) !== address) throw new Error('豆包已离开原核验会话。');
   return result;
