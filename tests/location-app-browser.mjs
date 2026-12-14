@@ -110,7 +110,8 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const packages = await buildAppDistribution({ key: privateKey, sequence: 1, output: generated });
   const [bundle] = packages.filter(item => item.entry.id === 'location-check');
   const adapterBundles = packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id));
-  const siteApplications = adapterBundles.map(({ entry: { id, version, manifestSha256 } }) => ({ id, version, manifestSha256 }));
+  const siteApplications = adapterBundles.map(({ entry: { id, version, manifestSha256 } }) => ({ id, version, manifestSha256 }))
+    .sort((a, b) => ['xhs-adapter', 'doubao-adapter'].indexOf(a.id) - ['xhs-adapter', 'doubao-adapter'].indexOf(b.id));
   for (const pkg of adapterBundles) {
     assets.set(repo + pkg.tag + '/app-manifest.json', await readFile(join(generated, pkg.tag, 'app-manifest.json')));
     assets.set(repo + pkg.tag + '/site-adapter.json', await readFile(join(generated, pkg.tag, 'site-adapter.json')));
