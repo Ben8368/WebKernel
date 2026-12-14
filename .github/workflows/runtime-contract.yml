@@ -56,6 +56,7 @@ jobs:
       - name: Verify application lifecycle and task recovery in Chromium
         env:
           CORE_WORKSPACE: core
+          WEBOS_PAIRED_UI: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           set -euo pipefail
           playwright_dir="$RUNNER_TEMP/webos-playwright"

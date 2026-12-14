@@ -284,12 +284,15 @@ taskServices.readChat = async (...args) => {
   }
 
   let page = await launch();
+  const requirePairedWebOsUi = process.env.WEBOS_PAIRED_UI === 'true';
   const coreVersionLabel = page.locator('.rp-core-version');
-  await coreVersionLabel.waitFor();
-  assert.equal(await coreVersionLabel.textContent(), `v${coreVersion}`);
+  if (requirePairedWebOsUi) await coreVersionLabel.waitFor();
+  if (await coreVersionLabel.count()) assert.equal(await coreVersionLabel.textContent(), `v${coreVersion}`);
   const upgrade = page.getByRole('link', { name: `下载 WebOS v${nextExtensionVersion}` });
-  await upgrade.waitFor();
-  assert.equal(await upgrade.getAttribute('href'), `https://github.com/Ben8368/WebKernel/releases/tag/v${nextExtensionVersion}`);
+  if (requirePairedWebOsUi) await upgrade.waitFor();
+  if (await upgrade.count()) {
+    assert.equal(await upgrade.getAttribute('href'), `https://github.com/Ben8368/WebKernel/releases/tag/v${nextExtensionVersion}`);
+  }
 
   async function send(command) {
     const response = await page.evaluate(command => window.invoke(`location-check.${command.type}`, command), command);

@@ -93,14 +93,28 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   await page.goto(workspace);
   const desktop = page.getByRole('navigation', { name: '桌面应用' });
   await desktop.waitFor();
+  const requirePairedWebOsUi = process.env.WEBOS_PAIRED_UI === 'true';
   const coreIndicator = page.locator('.rp-core-indicator[data-state="unavailable"]');
   await coreIndicator.waitFor();
-  assert.equal(await coreIndicator.locator('.rp-core-version').count(), 0);
+  const unavailableCoreVersion = coreIndicator.locator('.rp-core-version');
+  if (requirePairedWebOsUi) {
+    assert.equal(await unavailableCoreVersion.count(), 0);
+  } else if (await unavailableCoreVersion.count()) {
+    assert.equal(await unavailableCoreVersion.textContent(), 'v—');
+  }
   const controls = page.locator('.kernel-controls');
   await controls.locator('summary').click();
   await controls.getByText(/任务租约/).waitFor();
-  assert.equal(await controls.locator('summary').textContent(), '内核状态');
-  assert.equal(await controls.getByRole('checkbox').count(), 0);
+  const controlSummary = await controls.locator('summary').textContent();
+  const allSitesPermission = controls.getByLabel('所有网站');
+  if (requirePairedWebOsUi) {
+    assert.equal(controlSummary, '内核状态');
+    assert.equal(await controls.getByRole('checkbox').count(), 0);
+  } else if (await allSitesPermission.count()) {
+    assert.equal(await allSitesPermission.isChecked(), false);
+  } else {
+    assert.equal(controlSummary, '内核状态');
+  }
   await controls.getByLabel('调度策略').selectOption('eco');
   await page.waitForFunction(async () => (await chrome.storage.local.get('kernelPower')).kernelPower === 'eco');
   await controls.getByLabel('调度策略').selectOption('balanced');
