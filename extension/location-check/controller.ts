@@ -5,6 +5,7 @@ import { PlatformError } from '../kernel/errors';
 import { executePlace, recoverReply, taskServices, type TaskServices } from './executor';
 import { emptyJob, interruptedStatus, normalizeSettings, recordTaskEvent, type Command, type Job, type Queue, type Run } from './state';
 import { type QueueStore } from './store';
+import type { DoubaoAdapter } from './site-adapters';
 
 const paused = () => new PlatformError('TASK_PAUSED', '用户已暂停核验。');
 const interruptedTask = () => new PlatformError('TASK_INTERRUPTED', '上次任务中断，请核对后继续。');
@@ -19,7 +20,7 @@ export function createLocationController(store: QueueStore, schedule: (active: b
 
   function saveQueue(queue: Queue) {
     const retained = new Set(queue.jobs.filter(job => job.status === 'running' || job.status === 'uncertain')
-      .map(job => job.application?.manifestSha256));
+      .flatMap(job => [job.application?.manifestSha256, ...(job.siteApplications ?? []).map(app => app.manifestSha256)]).filter(Boolean));
     if (queue.appArtifacts) queue.appArtifacts = queue.appArtifacts.filter(bundle => retained.has(bundle.entry.manifestSha256));
     return store.save(queue).catch(cause => {
       throw new PlatformError('STORAGE_WRITE_FAILED', cause instanceof Error ? cause.message : '任务检查点无法写入。', { cause });
@@ -107,13 +108,29 @@ export function createLocationController(store: QueueStore, schedule: (active: b
             if (!pinned) throw new Error('缺少原任务的签名应用包。');
             workflow = await services.getLocationWorkflow(pinned);
           }
-          await recoverReply(job, queue.settings, checkpoint, signal, services, workflow);
+          let doubaoAdapter: DoubaoAdapter | undefined;
+          if (job.siteApplications) {
+            const identity = job.siteApplications.find(app => app.id === 'doubao-adapter');
+            const pinned = identity && queue.appArtifacts?.find(bundle => bundle.entry.id === identity.id
+              && bundle.entry.version === identity.version && bundle.entry.manifestSha256 === identity.manifestSha256);
+            if (!pinned) throw new Error('缺少原任务固定的豆包适配包。');
+            doubaoAdapter = (await services.getSiteAdapter('doubao-adapter', pinned)).adapter;
+          }
+          await recoverReply(job, queue.settings, checkpoint, signal, services, workflow, doubaoAdapter);
         } else {
           await checkpoint({ status: 'running', phase: 'search', token: `LC${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}` });
           const workflow = await services.getLocationWorkflow();
+          const xhs = await services.getSiteAdapter('xhs-adapter');
+          const doubao = await services.getSiteAdapter('doubao-adapter');
           const { id, version, manifestSha256 } = workflow.artifact.entry;
-          await checkpoint({ application: { id, version, manifestSha256 } }, workflow.artifact);
-          await executePlace(job, queue.settings, checkpoint, signal, services, workflow);
+          const siteApplications = [xhs.artifact, doubao.artifact].map(({ entry }) => ({
+            id: entry.id, version: entry.version, manifestSha256: entry.manifestSha256,
+          }));
+          await checkpoint({ application: { id, version, manifestSha256 }, siteApplications }, workflow.artifact);
+          await checkpoint({}, xhs.artifact);
+          await checkpoint({}, doubao.artifact);
+          await executePlace(job, queue.settings, checkpoint, signal, services, workflow,
+            { xhs: xhs.adapter, doubao: doubao.adapter, doubaoArtifact: doubao.artifact });
         }
       } catch (error) {
         await recordFailure(run, job, error);
@@ -205,6 +222,8 @@ export function createLocationController(store: QueueStore, schedule: (active: b
           if (message.consent !== true) throw new Error('请确认图片使用与提交授权。');
           if (!queue.jobs.some(job => job.status === 'pending')) throw new Error('没有待处理地点。');
           await services.requireSitePermissions();
+          await services.getSiteAdapter('xhs-adapter');
+          await services.getSiteAdapter('doubao-adapter');
           queue.active = { id: crypto.randomUUID() };
           break;
         case 'recover':

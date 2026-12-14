@@ -67,7 +67,8 @@ const chatPage = `<meta charset="utf-8">
 test('Chromium updates a signed location app and restarts the old job with its original policy and one send', { timeout: 120_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const core = resolve(process.env.CORE_WORKSPACE || 'vendor/WebOS');
-  const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
+  const webOs = resolve('vendor/WebOS');
+  const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(webOs, 'scripts/build-app-distribution.mjs')));
   const { buildDriverDistribution } = await import(pathToFileURL(join(core, 'scripts/build-driver-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-location-app-test-'));
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -106,8 +107,32 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const updatedDriverAsset = signDriver(updatedDriverDocument);
   const secondDriver = { id: firstDriver.id, version: updatedDriverDocument.version, sha256: hash(updatedDriverAsset) };
   assets.set(repo + 'driver-xhs-search-v1.1.0/driver.json', updatedDriverAsset);
-  const [bundle] = (await buildAppDistribution({ key: privateKey, sequence: 1, output: generated }))
-    .filter(item => item.entry.id === 'location-check');
+  const packages = await buildAppDistribution({ key: privateKey, sequence: 1, output: generated });
+  const [bundle] = packages.filter(item => item.entry.id === 'location-check');
+  const adapterBundles = packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id));
+  const siteApplications = adapterBundles.map(({ entry: { id, version, manifestSha256 } }) => ({ id, version, manifestSha256 }))
+    .sort((a, b) => ['xhs-adapter', 'doubao-adapter'].indexOf(a.id) - ['xhs-adapter', 'doubao-adapter'].indexOf(b.id));
+  const nextSiteAdapters = [];
+  for (const pkg of adapterBundles) {
+    const manifestSource = await readFile(join(generated, pkg.tag, 'app-manifest.json'));
+    const adapterSource = await readFile(join(generated, pkg.tag, 'site-adapter.json'));
+    assets.set(repo + pkg.tag + '/app-manifest.json', manifestSource);
+    assets.set(repo + pkg.tag + '/site-adapter.json', adapterSource);
+    if (pkg.entry.id === 'xhs-adapter') {
+      const definition = JSON.parse(adapterSource);
+      definition.operations.readSearchCovers.card = 'section.signed-note-item';
+      const nextSource = Buffer.from(JSON.stringify(definition));
+      const nextManifest = signAppDocument({ ...unpack(manifestSource), version: '1.1.0',
+        entry: { file: 'site-adapter.json', size: nextSource.length, sha256: hash(nextSource) } }, privateKey);
+      const nextEntry = { ...pkg.entry, version: '1.1.0', manifestSha256: hash(nextManifest) };
+      const nextTag = `app-${nextEntry.id}-v${nextEntry.version}`;
+      assets.set(repo + nextTag + '/app-manifest.json', nextManifest);
+      assets.set(repo + nextTag + '/site-adapter.json', nextSource);
+      nextSiteAdapters.push(nextEntry);
+    } else nextSiteAdapters.push(pkg.entry);
+  }
+  const nextSiteApplications = nextSiteAdapters.map(({ id, version, manifestSha256 }) => ({ id, version, manifestSha256 }))
+    .sort((a, b) => ['xhs-adapter', 'doubao-adapter'].indexOf(a.id) - ['xhs-adapter', 'doubao-adapter'].indexOf(b.id));
   const initialCatalog = await readFile(join(generated, 'catalog.json'));
   const pathV1 = join(generated, bundle.tag);
   const initialManifest = await readFile(join(pathV1, 'app-manifest.json'));
@@ -165,10 +190,17 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const backgroundPath = join(root, 'extension', 'background-entry.ts');
   const workspaceEntry = join(root, 'extension', 'auto-oai', 'src', 'shell', 'app', 'main.tsx');
   await writeFile(workspaceEntry, await readFile(workspaceEntry, 'utf8') + `
-import { installApp, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
+import { installApp, installedApps, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
 Object.assign(window, {
   async installLocationFixture() {
     const catalog = await refreshCatalog();
+    const state = await installedApps();
+    for (const id of ['xhs-adapter', 'doubao-adapter']) {
+      const entry = catalog.apps.find(item => item.id === id);
+      if (state.apps.some(app => app.entry.id === id && app.entry.version === entry.version && app.enabled)) continue;
+      const adapter = await prepareApp(entry);
+      await installApp(adapter, []);
+    }
     const entry = catalog.apps.find(item => item.id === 'location-check');
     const candidate = await prepareApp(entry);
     await installApp(candidate, ['location.check']);
@@ -198,7 +230,7 @@ const readChat = taskServices.readChat;
 taskServices.readChat = async (...args) => {
   const response = await readChat(...args);
   if (response.text?.includes('合成核验依据')) {
-    const token = args[2];
+    const token = args[3];
     const count = (await chrome.storage.session.get(token))[token] || 0;
     await chrome.storage.session.set({ [token]: count + 1 });
     return response;
@@ -296,7 +328,7 @@ taskServices.readChat = async (...args) => {
     await page.waitForFunction(() => window.taskEvents > 0);
     assert.deepEqual(old.application, { id: bundle.entry.id, version: bundle.entry.version, manifestSha256: bundle.entry.manifestSha256 });
     assert.deepEqual(old.core, { coreVersion, wasmHash });
-    assert.deepEqual(old.searchDriver, firstDriver);
+    assert.deepEqual(old.siteApplications, siteApplications);
     const oldTab = await sentFrom(old);
     await send({ type: 'pause' });
     await waitJob(oldPlace, job => job.status === 'uncertain');
@@ -311,7 +343,8 @@ taskServices.readChat = async (...args) => {
       release: await (await fetch(chrome.runtime.getURL('build-meta.json'))).json(),
     }));
     assets.set(catalogUrl, signAppDocument({
-      ...catalog, sequence: 2, apps: catalog.apps.map(entry => entry.id === v2Entry.id ? v2Entry : entry),
+      ...catalog, sequence: 2, apps: catalog.apps.map(entry =>
+        entry.id === v2Entry.id ? v2Entry : nextSiteAdapters.find(adapter => adapter.id === entry.id) ?? entry),
     }, privateKey));
     assets.delete(repo + bundle.tag + '/app-manifest.json');
     assets.delete(repo + bundle.tag + '/location-check.json');
@@ -331,7 +364,7 @@ taskServices.readChat = async (...args) => {
     const recovered = await waitJob(oldPlace, job => job.status === 'done');
     assert.deepEqual(recovered.application, old.application);
     assert.deepEqual(recovered.core, old.core);
-    assert.deepEqual(recovered.searchDriver, firstDriver);
+    assert.deepEqual(recovered.siteApplications, siteApplications);
     assert.equal(recovered.token, old.token);
     assert.equal(recovered.aiUrl, old.aiUrl);
     assert.equal(recovered.results.length, 5);
@@ -340,7 +373,7 @@ taskServices.readChat = async (...args) => {
     const fresh = await start(newPlace);
     assert.deepEqual(fresh.application, { id: v2Entry.id, version: v2, manifestSha256: v2Entry.manifestSha256 });
     assert.deepEqual(fresh.core, old.core);
-    assert.deepEqual(fresh.searchDriver, secondDriver);
+    assert.deepEqual(fresh.siteApplications, nextSiteApplications);
     const newTab = await sentFrom(fresh);
     const closed = newTab.waitForEvent('close', { timeout: 10_000 });
     const sends = await newTab.evaluate(token => {

@@ -123,7 +123,7 @@ test('signed runtime selects the verified executable and accepts legacy packages
   };
   for (const runtime of [undefined, 'workflow']) {
     assert.deepEqual(await verifyArtifact(artifact({ runtime }), '0.1.0'), {
-      executable: { runtime: 'workflow', windowId: 'location-check', definition }, capabilities: ['location.check'],
+      executable: { runtime: 'workflow', windowId: 'location-check', definition, dependencies: [] }, capabilities: ['location.check'],
     });
   }
   for (const overrides of [

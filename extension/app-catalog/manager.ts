@@ -103,6 +103,13 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
       throw new PlatformError('APP_UNAVAILABLE', '应用已停用、卸载或撤销。');
     }
     const verified = await verifyArtifact(artifact, hostVersion());
+    if (verified.executable.runtime === 'workflow') {
+      const missing = verified.executable.dependencies.filter(dependency => {
+        const app = state.apps.find(item => item.entry.id === dependency);
+        return !app?.enabled || state.revoked.includes(app.entry.manifestSha256);
+      });
+      if (missing.length) throw new PlatformError('APP_UNAVAILABLE', `请先在应用中心安装并启用依赖应用：${missing.join('、')}。`);
+    }
     if (catalog.expires <= Date.now()) throw new PlatformError('CATALOG_EXPIRED', '应用目录已过期。');
     requireAppGrants(verified.capabilities, installed.grants);
     return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires };

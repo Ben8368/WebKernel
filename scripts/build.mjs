@@ -133,7 +133,7 @@ await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
 await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
 await cp(resolve(sourceDir, "auto-oai/public"), outputDir, {recursive: true});
-const bundledApps = ["location-check", "workspace-settings", "fetcher"];
+const bundledApps = ["location-check", "workspace-settings", "fetcher", "xhs-adapter", "doubao-adapter"];
 const appIcons = resolve(outputDir, "static/app/icons/installed");
 await mkdir(appIcons, { recursive: true });
 for (const id of bundledApps) {

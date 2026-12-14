@@ -1,5 +1,6 @@
 import type { Capability } from '../kernel/capabilities';
 import { locationAppId, readLocationDefinition } from '../location-check/definition';
+import { readSiteAdapter } from '../location-check/site-adapters';
 
 const runtimes = {
   javascript: {
@@ -29,6 +30,13 @@ const runtimes = {
     read: (source: string) => ({
       runtime: 'workflow', windowId: locationAppId, definition: readLocationDefinition(source),
     } as const),
+  },
+  'site-adapter': {
+    supports: (api: unknown) => api === 5,
+    file: 'site-adapter.json',
+    accepts: (id: string, capabilities: unknown[]) =>
+      (id === 'xhs-adapter' || id === 'doubao-adapter') && capabilities.length === 0,
+    read: (source: string, id: string) => ({ runtime: 'site-adapter' as const, adapter: readSiteAdapter(source, id) }),
   },
 };
 

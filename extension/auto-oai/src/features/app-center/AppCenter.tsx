@@ -14,11 +14,14 @@ import { useWindowStore } from 'auto-oai-src/shell/windows/windowStore';
 type StoreView = 'all' | 'latest' | 'installed';
 const categories = ['影音娱乐', '摄影录像', 'AI', '下载', '备份同步', '开发工具', '实用效率', '生活', '游戏', '驱动', '设置'];
 const retiredAppIds = new Set(['host-capabilities']);
+const siteAdapterIds = new Set(['xhs-adapter', 'doubao-adapter']);
 const securityCenterDescription = '查看工作台的沙箱与浏览器能力状态，并读取授权范围内的合成测试记录。';
 const categoryById: Record<string, string> = {
   'sandbox-sample': '实用效率',
   'host-capabilities': '实用效率',
   'location-check': '实用效率',
+  'xhs-adapter': '生活',
+  'doubao-adapter': 'AI',
   'workspace-settings': '备份同步',
   fetcher: '下载',
 };
@@ -27,16 +30,22 @@ function appCategory(entry: Entry) { return categoryById[entry.id] ?? '实用效
 function appTitle(entry: Entry) {
   if (entry.id === 'sandbox-sample') return '安全中心';
   if (entry.id === 'host-capabilities') return '浏览器能力（旧版）';
+  if (entry.id === 'xhs-adapter') return '小红书';
+  if (entry.id === 'doubao-adapter') return '豆包';
   return getDesktopApp(entry.id)?.title ?? entry.title;
 }
 function appDescription(entry: Entry) {
   if (entry.id === 'sandbox-sample') return securityCenterDescription;
   if (entry.id === 'host-capabilities') return '此旧版应用已并入安全中心，可在“已安装”中卸载。';
+  if (siteAdapterIds.has(entry.id)) return entry.description;
   return entry.description;
 }
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 function AppIcon({ entry, size = 'small' }: { entry: Entry; size?: 'small' | 'large' }) {
+  if (siteAdapterIds.has(entry.id)) {
+    return <img className={`signed-app-icon signed-app-icon--${size}`} src={`/static/app/icons/installed/${entry.id}.png`} alt="" />;
+  }
   const desktop = getDesktopApp(entry.id);
   if (desktop) return <img className={`signed-app-icon signed-app-icon--${size}`} src={desktop.icon} alt="" />;
   if (entry.id === 'sandbox-sample') return <span className={`signed-app-icon signed-app-icon--security signed-app-icon--${size}`} aria-hidden="true">
@@ -201,8 +210,8 @@ export default function AppCenter() {
       {offer && <button className="app-tool-button signed-app-primary" type="button" disabled={busy || !!candidate}
         onClick={event => prepareInstall(available!, event.currentTarget)}>{local ? `更新至 ${available!.version}` : '安装'}</button>}
       {local && <>
-        <button className="app-tool-button" type="button" disabled={busy || !!running || !local.enabled || revoked || !!catalogError}
-          onClick={() => void launch(local.entry)}>{getDesktopApp(entry.id) ? '打开' : '运行'}</button>
+        {!siteAdapterIds.has(entry.id) && <button className="app-tool-button" type="button" disabled={busy || !!running || !local.enabled || revoked || !!catalogError}
+          onClick={() => void launch(local.entry)}>{getDesktopApp(entry.id) ? '打开' : '运行'}</button>}
         <button className="app-tool-button" type="button" disabled={busy || !!candidate || revoked && !local.enabled}
           onClick={() => void perform(async () => {
             await setAppState(entry.id, local.enabled ? 'disable' : 'enable');
@@ -217,7 +226,7 @@ export default function AppCenter() {
             setFeedback('应用已卸载。');
           })}>卸载</button>
       </>}
-      {local && <span className="signed-app-install-state">{revoked ? '版本已撤销' : local.enabled ? '已安装' : '已停用'}</span>}
+      {local && <span className="signed-app-install-state">{revoked ? '版本已撤销' : siteAdapterIds.has(entry.id) && local.enabled ? '已安装，供 AutoOAI 使用' : local.enabled ? '已安装' : '已停用'}</span>}
     </div>;
   }
 
