@@ -1,4 +1,7 @@
 /dist/
+/.product/
+/vendor/WebOS/
+/core/
 /node_modules/
 .env
 .env.*

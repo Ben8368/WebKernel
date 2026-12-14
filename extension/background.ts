@@ -56,6 +56,6 @@ chrome.tabs.onRemoved.addListener(tabId => {
 })
 
 chrome.action.onClicked.addListener(() => {
-  navigator.locks.request('auto-oai-open-workspace', openWorkspace)
-    .catch(error => console.warn('无法打开 WebVPS 工作台', error))
+  navigator.locks.request('webkernel-open-workspace', openWorkspace)
+    .catch(error => console.warn('无法打开 WebOS 工作台', error))
 })

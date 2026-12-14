@@ -1,12 +1,12 @@
-# WebKernel · WebVPS
+# WebKernel：WebOS 的浏览器内核
 
-WebVPS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗口和运行状态面板。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下手动加载。
+WebOS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗口和运行状态面板。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下手动加载。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
 ## 架构
 
-工作台使用 TypeScript 和 React 构建。点击扩展图标会打开或聚焦已有工作台。右侧运行状态直接读取 Chrome 系统指标，任务中心读取 WebVPS 发起的 Chrome 下载。
+本仓库提供 MV3 宿主、权限、IPC、任务调度、包验证和运行时。React 工作台及所有业务实现在 WebOS。点击扩展图标打开或聚焦工作台，右侧面板通过 SDK 查看系统资源、内核调度和可选授权。见[内核说明](extension/README.md)。
 
 「文件管理」「下载」和「应用中心」共用 `DesktopWindow` 的白色窗口模板。应用中心从 WebOS 读取签名目录，支持安装、更新、启用、停用和卸载。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。
 
@@ -14,15 +14,15 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 安装
 
-1. 在 GitHub Releases 下载 `WebVPS-v<版本>.zip`，解压到固定目录。
+1. 在 GitHub Releases 下载 `WebOS-v<版本>.zip`，解压到固定目录。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
-3. 固定「WebVPS」，点击扩展图标打开独立工作台。
+3. 固定「WebOS」，点击扩展图标打开独立工作台。
 
-### 从 AutoOAI 或旧版 WebVPS 更新
+### 从 AutoOAI 或 WebVPS 原地升级到 WebOS
 
-1. 将签名 ZIP 解压到临时目录，确认新版的 `manifest.json` 位于其中的 `WebVPS/` 内。
-2. 在 `chrome://extensions/` 打开现有扩展的「详细信息」，确认当初加载的目录。保留该目录原有的路径和名称（旧版通常为 `AutoOAI/`），用新版 `WebVPS/` **里面的文件和子目录**替换该目录的内容。确认新版 `manifest.json` 直接位于原目录下。
-3. 在原扩展卡片点击「重新加载」，确认名称为 WebVPS，版本与 ZIP 一致。原地重新加载会保留扩展 ID、浏览器本机任务记录和应用安装状态。操作期间请保留扩展卡片，卸载扩展会清除相应的浏览器存储。
+1. 将签名 ZIP 解压到临时目录，确认新版的 `manifest.json` 位于其中的 `WebOS/` 内。
+2. 在 `chrome://extensions/` 打开现有扩展的「详细信息」，确认当初加载的目录。保留该目录原有的路径和名称（旧版通常为 `AutoOAI/`），用新版 `WebOS/` **里面的文件和子目录**替换该目录的内容。确认新版 `manifest.json` 直接位于原目录下。
+3. 在原扩展卡片点击「重新加载」，确认名称为 WebOS，版本与 ZIP 一致。原地重新加载会保留扩展 ID、浏览器本机任务记录和应用安装状态。操作期间请保留扩展卡片，卸载扩展会清除相应的浏览器存储。
 
 ## 使用
 
@@ -45,7 +45,7 @@ MV3 仓库需要以下 Actions 配置：
 发布步骤：
 
 1. 修改 `package.json` 的 `version`（构建时会写入 `manifest.json`）并提交。
-2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebVPS-v<版本>.zip`。
+2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebOS-v<版本>.zip`。
 3. 把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`，供核心状态和核验流程验证。已登记的时间保持原值。
 4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
 
@@ -62,19 +62,20 @@ Core 的发布与运行配置维护见 Core 仓库 README。
 ## 本地开发
 
 ```powershell
-git submodule update --init
+$env:WEBOS_WORKSPACE = '..\WebOS'
 npm ci
 npm test
 npm run typecheck
 npm run build
 ```
 
-构建结果在 `dist/WebVPS/`，可在 Chrome 开发者模式中加载并操作工作台。
+构建结果在 `dist/WebOS/`，可在 Chrome 开发者模式中加载并操作工作台。
 
-契约和 Chromium 回归默认使用 `vendor/WebOS` 中固定的 WebOS 版本。先在 WebKernel 根目录构建 `webos.wasm` 并运行契约测试。
+契约和 Chromium 回归默认使用同级 `../WebOS`。正式发布前在 `release` 环境设置 `WEBOS_RELEASE_SHA` 为经审查的 WebOS 完整提交哈希；工作流先组装再进入签名步骤。独立工作区需同时指定 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE`。
 
 ```powershell
-cargo build --manifest-path vendor/WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
+cargo build --manifest-path ../WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
+npm run compose
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 

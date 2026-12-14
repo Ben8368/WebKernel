@@ -28,10 +28,22 @@ jobs:
     permissions:
       contents: write
     runs-on: windows-latest
+    env:
+      WEBOS_WORKSPACE: core
+      WEBOS_SHA: ${{ vars.WEBOS_RELEASE_SHA }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
+          persist-credentials: false
+      - name: Require a pinned WebOS commit
+        shell: pwsh
+        run: |
+          if ($env:WEBOS_SHA -cnotmatch '^[0-9a-f]{40}$') { throw '需要配置 WEBOS_RELEASE_SHA' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Ben8368/WebOS
+          ref: ${{ env.WEBOS_SHA }}
+          path: core
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -39,6 +51,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm test
+      - run: npm run typecheck
+      - run: node scripts/compose.mjs --production
+      - shell: pwsh
+        run: '"WebOS: $env:WEBOS_SHA" >> $env:GITHUB_STEP_SUMMARY'
       - name: Sign and package from the published release
         run: npm run package
         env:
@@ -66,7 +82,7 @@ jobs:
             gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $scratch = [System.IO.Directory]::CreateTempSubdirectory('webvps-release-').FullName
+          $scratch = [System.IO.Directory]::CreateTempSubdirectory('webos-release-').FullName
           gh release download $release.tag_name --repo $env:GITHUB_REPOSITORY --pattern $assetName --dir $scratch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $publishedHash = (Get-FileHash -LiteralPath (Join-Path $scratch $assetName) -Algorithm SHA256).Hash.ToLowerInvariant()

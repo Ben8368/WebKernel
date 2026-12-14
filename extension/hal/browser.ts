@@ -1,4 +1,15 @@
+export type StorageChange = chrome.storage.StorageChange;
+export type CpuInfo = chrome.system.cpu.CpuInfo;
+export const localStorageArea = {
+  get: (key: string) => chrome.storage.local.get(key),
+  set: (data: Record<string, unknown>) => chrome.storage.local.set(data),
+  get changes() { return chrome.storage.onChanged; },
+};
+
 export const browserTabs = {
+  get activated() { return chrome.tabs.onActivated; },
+  get updated() { return chrome.tabs.onUpdated; },
+  update: (id: number, options: chrome.tabs.UpdateProperties) => chrome.tabs.update(id, options),
   open: (options: chrome.tabs.CreateProperties) => chrome.tabs.create(options),
   get: (id: number) => chrome.tabs.get(id),
   close: (id: number) => chrome.tabs.remove(id),
@@ -21,6 +32,7 @@ export async function executeTopFrame<Args extends unknown[], T>(
 }
 
 export const browserSystem = {
+  platform: () => chrome.runtime.getPlatformInfo(),
   async readCpu() { return chrome.system?.cpu?.getInfo(); },
   async readMemory() { return chrome.system?.memory?.getInfo(); },
 };

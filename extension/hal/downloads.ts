@@ -30,15 +30,8 @@ export async function listActiveDownloads() {
 
 export async function cancelBrowserDownload(id: number) {
   const [item] = await chrome.downloads.search({ id })
-  if (!item || item.byExtensionId !== chrome.runtime.id) throw new Error('只能取消由 WebVPS 发起的下载。')
+  if (!item || item.byExtensionId !== chrome.runtime.id) throw new Error('只能取消由 WebOS 发起的下载。')
   if (item.state === 'in_progress') await chrome.downloads.cancel(id)
 }
 
-export function downloadName(item: chrome.downloads.DownloadItem) {
-  return item.filename.split(/[\\/]/).filter(Boolean).at(-1) || `下载 ${item.id}`
-}
-
-export function downloadProgress(item: chrome.downloads.DownloadItem) {
-  if (item.totalBytes <= 0) return undefined
-  return Math.max(0, Math.min(100, Math.round(item.bytesReceived / item.totalBytes * 100)))
-}
+export type DownloadItem = chrome.downloads.DownloadItem

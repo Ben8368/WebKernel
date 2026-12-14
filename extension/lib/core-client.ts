@@ -140,13 +140,6 @@ export async function assertCoreReady(expected?: CoreIdentity): Promise<CoreIden
   return { coreVersion, wasmHash };
 }
 
-export async function getCorePrompt(place: string, token: string, expected?: CoreIdentity): Promise<string> {
-  const result = callCore((await checkedRuntime(expected)).exports, { op: 'prompt', place, token });
-  if (typeof result?.prompt !== 'string' || !result.prompt) throw new Error('Core 没有生成有效提示词。');
-  return result.prompt;
-}
-
-export async function parseCoreReply(text: string, token: string, expected?: CoreIdentity): Promise<any[] | null> {
-  const result = callCore((await checkedRuntime(expected)).exports, { op: 'parse', text, token });
-  return Array.isArray(result) ? result : null;
+export async function invokeCore(expected: CoreIdentity | undefined, request: Record<string, unknown>) {
+  return callCore((await checkedRuntime(expected)).exports, request);
 }

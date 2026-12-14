@@ -15,7 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +33,9 @@ jobs:
       - run: cargo build --locked --release --target wasm32-unknown-unknown
         working-directory: core
       - run: npm ci
+      - run: npm run compose
+        env:
+          WEBOS_WORKSPACE: core
       - run: node --import tsx --test tests/runtime-contract.test.mjs
         env:
           CORE_WORKSPACE: core
@@ -42,11 +44,11 @@ jobs:
           CORE_WORKSPACE: core
         run: |
           set -euo pipefail
-          playwright_dir="$RUNNER_TEMP/webvps-playwright"
+          playwright_dir="$RUNNER_TEMP/webos-playwright"
           npm install --prefix "$playwright_dir" --no-save --no-audit --no-fund playwright@1.58.2
           export PLAYWRIGHT_MODULE="$playwright_dir/node_modules/playwright"
           node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
           CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
           export CHROMIUM_EXECUTABLE
-          CORE_WORKSPACE=vendor/WebOS node --test tests/app-catalog-browser.mjs
+          CORE_WORKSPACE=core node --test tests/app-catalog-browser.mjs
           CORE_WORKSPACE=core node --test tests/location-app-browser.mjs

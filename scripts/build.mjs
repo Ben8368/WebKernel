@@ -7,7 +7,7 @@ import { formatReleaseTime } from "../extension/lib/release-time.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
-const appsDir = resolve(projectRoot, "vendor/WebOS/apps");
+const product = resolve(projectRoot, ".product");
 const distDir = resolve(projectRoot, "dist");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
 const { artifactName } = packageJson;
@@ -132,22 +132,15 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
 await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
-await cp(resolve(sourceDir, "auto-oai/public"), outputDir, {recursive: true});
-const bundledApps = ["location-check", "workspace-settings", "fetcher", "xhs-adapter", "doubao-adapter"];
-const appIcons = resolve(outputDir, "static/app/icons/installed");
-await mkdir(appIcons, { recursive: true });
-for (const id of bundledApps) {
-  await cp(resolve(appsDir, id, "icon.png"), resolve(appIcons, id + ".png"));
-}
+await cp(resolve(product, "public"), outputDir, { recursive: true });
+await cp(resolve(sourceDir, "app-catalog/app-sandbox.html"), resolve(outputDir, "app-sandbox.html"));
+await cp(resolve(sourceDir, "hal/offscreen.html"), resolve(outputDir, "offscreen.html"));
 const commonBuildOptions = {
   outdir: outputDir,
   bundle: true,
   platform: "browser",
   target: "chrome120",
-  alias: {
-    "webos-apps": appsDir,
-    "auto-oai-src": resolve(sourceDir, "auto-oai/src"),
-  },
+  tsconfig: resolve(projectRoot, "tsconfig.json"),
 };
 const signingDefines = {
   __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
@@ -161,6 +154,7 @@ await build({
   ...commonBuildOptions,
   entryPoints: {
     background: resolve(sourceDir, "background-entry.ts"),
+    offscreen: resolve(sourceDir, "hal/offscreen-page.ts"),
     "app-sandbox": resolve(sourceDir, "app-catalog/sandbox-page.ts"),
   },
   format: "iife",
@@ -169,7 +163,7 @@ await build({
 await build({
   ...commonBuildOptions,
   entryPoints: {
-    workspace: resolve(sourceDir, "auto-oai/src/shell/app/extensionPageBootstrap.ts"),
+    workspace: resolve(product, "shell/app/extensionPageBootstrap.ts"),
   },
   splitting: true,
   format: "esm",
@@ -181,7 +175,7 @@ await build({
 });
 await build({
   ...commonBuildOptions,
-  entryPoints: { workspace: resolve(sourceDir, "auto-oai/src/shared/styles/globals.css") },
+  entryPoints: { workspace: resolve(product, "packages/ui/styles/globals.css") },
 });
 await writeFile(resolve(outputDir, "build-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 await writeFile(resolve(outputDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

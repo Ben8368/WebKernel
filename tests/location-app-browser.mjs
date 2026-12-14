@@ -66,8 +66,8 @@ const chatPage = `<meta charset="utf-8">
 
 test('Chromium updates a signed location app and restarts the old job with its original policy and one send', { timeout: 120_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const core = resolve(process.env.CORE_WORKSPACE || 'vendor/WebOS');
-  const webOs = resolve('vendor/WebOS');
+  const core = resolve(process.env.CORE_WORKSPACE || '../WebOS');
+  const webOs = core;
   const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(webOs, 'scripts/build-app-distribution.mjs')));
   const { buildDriverDistribution } = await import(pathToFileURL(join(core, 'scripts/build-driver-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-location-app-test-'));
@@ -174,7 +174,7 @@ test('Chromium updates a signed location app and restarts the old job with its o
     latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt }, revokedBuildIds: [],
   }));
 
-  for (const name of ['extension', 'scripts', 'package.json', 'vendor/WebOS/apps']) {
+  for (const name of ['extension', 'scripts', 'package.json', '.product', 'tsconfig.json']) {
     await cp(new URL('../' + name, import.meta.url), join(root, name), { recursive: true });
   }
   await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -188,9 +188,11 @@ test('Chromium updates a signed location app and restarts the old job with its o
   manifest.optional_host_permissions = [];
   await writeFile(manifestPath, JSON.stringify(manifest));
   const backgroundPath = join(root, 'extension', 'background-entry.ts');
-  const workspaceEntry = join(root, 'extension', 'auto-oai', 'src', 'shell', 'app', 'main.tsx');
+  const workspaceEntry = join(root, '.product', 'shell', 'app', 'main.tsx');
   await writeFile(workspaceEntry, await readFile(workspaceEntry, 'utf8') + `
-import { installApp, installedApps, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
+import { invoke } from '@kernel/ipc';
+Object.assign(window, { invoke });
+import { installApp, installedApps, prepareApp, refreshCatalog } from '@kernel/packages';
 Object.assign(window, {
   async installLocationFixture() {
     const catalog = await refreshCatalog();
@@ -208,7 +210,7 @@ Object.assign(window, {
 });
 `);
   await writeFile(backgroundPath, `
-import { taskServices } from './location-check/executor';
+import { taskServices } from '@os/apps/location-check/src/executor';
 const fetchOriginal = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   if (String(url).startsWith('https://img.xhscdn.com/')) return fetchOriginal(chrome.runtime.getURL('static/wallpaper.webp'), options);
@@ -279,7 +281,7 @@ taskServices.readChat = async (...args) => {
 
   let page = await launch();
   async function send(command) {
-    const response = await page.evaluate(command => chrome.runtime.sendMessage({ type: 'location-check', command }), command);
+    const response = await page.evaluate(command => window.invoke(`location-check.${command.type}`, command), command);
     assert.ok(response?.queue, response?.error);
     return response.queue;
   }

@@ -20,7 +20,7 @@ async function fixture(t) {
     assert.equal(dirname(root), resolve(tmpdir()));
     await rm(root, { recursive: true, force: true });
   });
-  for (const path of ["extension", "scripts", "package.json", "node_modules", "vendor/WebOS/apps"]) {
+  for (const path of ["extension", "scripts", "package.json", "node_modules", ".product", "tsconfig.json"]) {
     await cp(new URL(`../${path}`, import.meta.url), join(root, path), { recursive: true });
   }
   const eventPath = join(root, "event.json");
@@ -38,7 +38,7 @@ async function fixture(t) {
     },
     releasedAt: new Date(Date.now() - 3600000).toISOString(),
     writeEvent: event => writeFile(eventPath, JSON.stringify(event)),
-    output: join(root, "dist", "WebVPS"),
+    output: join(root, "dist", "WebOS"),
   };
 }
 
@@ -78,10 +78,13 @@ test("release metadata is tied to the published release and is stable when rebui
   const manifest = await readJson(join(copy.output, "manifest.json"));
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
-  assert.equal(manifest.description, "WebVPS 工作台");
-  assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory", "alarms", "storage", "scripting"]);
+  assert.equal(manifest.name, "WebOS");
+  assert.equal(manifest.short_name, "WebOS");
+  assert.equal(manifest.action.default_title, "打开 WebOS");
+  assert.equal(manifest.description, "WebOS 工作台");
+  assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory", "alarms", "storage", "scripting", "offscreen"]);
   assert.deepEqual(manifest.host_permissions, ["https://github.com/*", "https://release-assets.githubusercontent.com/*", "https://raw.githubusercontent.com/*"]);
-  assert.deepEqual(manifest.optional_host_permissions, ["https://www.xiaohongshu.com/*", "https://*.xiaohongshu.com/*", "https://*.xhscdn.com/*", "https://www.doubao.com/*"]);
+  assert.deepEqual(manifest.optional_host_permissions, ["<all_urls>"]);
   assert.equal(manifest.web_accessible_resources, undefined);
   assert.deepEqual(manifest.sandbox.pages, ["app-sandbox.html"]);
   assert.match(manifest.content_security_policy.sandbox, /worker-src blob:/);
@@ -93,10 +96,10 @@ test("release metadata is tied to the published release and is stable when rebui
 
   const packaging = run(copy, ["scripts/package.mjs"]);
   assert.equal(packaging.status, 0, packaging.stderr);
-  const archive = `WebVPS-v${packageJson.version}.zip`;
-  assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["WebVPS", archive]);
+  const archive = `WebOS-v${packageJson.version}.zip`;
+  assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["WebOS", archive]);
   const entries = unzipSync(await readFile(join(copy.root, "dist", archive)));
-  assert.ok(entries["WebVPS/manifest.json"]);
+  assert.ok(entries["WebOS/manifest.json"]);
   const workspaceScripts = Object.entries(entries)
     .filter(([path]) => path.endsWith(".js"))
     .map(([, bytes]) => Buffer.from(bytes).toString("utf8"))
@@ -105,23 +108,23 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.ok(workspaceScripts.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   assert.ok(workspaceScripts.includes(copy.env.CORE_APP_PUBLIC_KEY_B64));
   assert.ok(workspaceScripts.includes(copy.env.CORE_APP_ROTATION_PUBLIC_KEY_B64));
-  const background = Buffer.from(entries["WebVPS/background.js"]).toString("utf8");
+  const background = Buffer.from(entries["WebOS/background.js"]).toString("utf8");
   assert.ok(background.includes(copy.env.CORE_RUNTIME_PUBLIC_KEY_B64));
   assert.ok(background.includes(publicKey.export({ type: "spki", format: "der" }).toString("base64")));
   assert.ok(!Object.keys(entries).some(path => /\/LocationCheckApp-.+\.js$/.test(path)));
-  assert.equal(entries["WebVPS/static/app/icons/default/location-check.svg"], undefined);
+  assert.equal(entries["WebOS/static/app/icons/default/location-check.svg"], undefined);
   assert.ok(!workspaceScripts.includes(copy.env.BUILD_SIGNING_PRIVATE_KEY_B64));
   for (const file of ["workspace.html", "workspace.js", "workspace.css", "app-sandbox.html", "app-sandbox.js", "static/wallpaper.webp", "static/app/icons/installed/workspace-settings.png", "static/app/icons/installed/fetcher.png", "static/app/icons/installed/location-check.png"]) {
-    assert.ok(entries[`WebVPS/${file}`]);
+    assert.ok(entries[`WebOS/${file}`]);
   }
-  assert.equal(entries["WebVPS/archive-worker.js"], undefined);
-  assert.equal(entries["WebVPS/startupAppearance.js"], undefined);
-  assert.equal(entries["WebVPS/panel-entry.js"], undefined);
-  assert.equal(entries["WebVPS/panel.html"], undefined);
-  assert.equal(entries["WebVPS/overlay.js"], undefined);
+  assert.equal(entries["WebOS/archive-worker.js"], undefined);
+  assert.equal(entries["WebOS/startupAppearance.js"], undefined);
+  assert.equal(entries["WebOS/panel-entry.js"], undefined);
+  assert.equal(entries["WebOS/panel.html"], undefined);
+  assert.equal(entries["WebOS/overlay.js"], undefined);
   assert.ok(!Object.keys(entries).some(path => /\/(?:adapters|lib)\//.test(path)));
-  assert.equal(entries["WebVPS/README.md"], undefined);
-  assert.equal(entries["WebVPS/example.csv"], undefined);
+  assert.equal(entries["WebOS/README.md"], undefined);
+  assert.equal(entries["WebOS/example.csv"], undefined);
 });
 
 test("development builds stay unsigned and draft, expired or mismatched releases cannot be packaged", async t => {
