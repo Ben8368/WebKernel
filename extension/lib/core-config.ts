@@ -9,7 +9,7 @@ export function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-export async function loadCoreConfig(): Promise<any> {
+export async function readCoreConfig(): Promise<any> {
   let response: Response;
   try {
     response = await fetch(configUrl, {
@@ -28,6 +28,11 @@ export async function loadCoreConfig(): Promise<any> {
     || typeof config.releaseWindows !== 'object' || !Array.isArray(config.revokedBuildIds)) {
     throw new Error('GitHub 核心配置格式无效，或需要更新扩展。');
   }
+  return config;
+}
+
+export async function loadCoreConfig(): Promise<any> {
+  const config = await readCoreConfig();
   if (!config.enabled) throw new Error(config.maintenanceMessage?.trim() || '核心仓库已暂停核验任务。');
   const version = chrome.runtime.getManifest().version;
   if (compareVersions(version, config.minimumExtensionVersion) < 0) throw new Error('扩展版本过旧，请下载最新 GitHub Release。');

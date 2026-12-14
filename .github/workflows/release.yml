@@ -30,6 +30,7 @@ jobs:
     runs-on: windows-latest
     env:
       WEBOS_WORKSPACE: core
+      CORE_WORKSPACE: core
       WEBOS_SHA: ${{ vars.WEBOS_RELEASE_SHA }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,8 +38,14 @@ jobs:
           persist-credentials: false
       - name: Require a pinned WebOS commit
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:WEBOS_SHA -cnotmatch '^[0-9a-f]{40}$') { throw '需要配置 WEBOS_RELEASE_SHA' }
+          $status = gh api "repos/Ben8368/WebOS/compare/${env:WEBOS_SHA}...main" --jq '.status'
+          if ($LASTEXITCODE -ne 0 -or $status -notin @('ahead', 'identical')) {
+            throw 'WEBOS_RELEASE_SHA 必须指向 WebOS main 历史中的提交。'
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Ben8368/WebOS
@@ -52,6 +59,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+          targets: wasm32-unknown-unknown
+      - run: cargo build --locked --release --target wasm32-unknown-unknown
+        working-directory: core
+      - name: Test the pinned WebOS runtime contract
+        run: node --import tsx --test tests/runtime-contract.test.mjs
       - run: node scripts/compose.mjs --production
       - shell: pwsh
         run: '"WebOS: $env:WEBOS_SHA" >> $env:GITHUB_STEP_SUMMARY'
@@ -97,4 +112,5 @@ jobs:
             "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json releaseWindows[version]。"
+            "将构建 ID $($meta.buildId) 登记到同一文件的 releaseBuildIds[version]。"
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

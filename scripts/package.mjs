@@ -22,6 +22,7 @@ const paths = entries.filter(entry => entry.isFile())
 const files = await Promise.all(paths.map(async path => [
   `${artifactName}/${path.split(sep).join("/")}`, await readFile(resolve(outputDir, path)),
 ]));
+files.push([`${artifactName}/LICENSE`, await readFile(resolve(projectRoot, "LICENSE"))]);
 await writeFile(zipPath, zipSync(Object.fromEntries(files), { mtime: new Date(meta.releasedAt) }));
 
 console.log(`Packaged Chrome extension: ${zipPath}`);

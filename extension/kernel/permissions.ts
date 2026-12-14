@@ -4,7 +4,7 @@ export const permissionLabels = {
   bookmarks: '书签', history: '浏览历史', cookies: '网站 Cookie', notifications: '系统通知',
   idle: '空闲状态', 'system.display': '显示器', 'system.storage': '存储设备',
   sessions: '最近关闭的页面', topSites: '常用网站', management: '扩展管理',
-  webRequest: '网络请求事件', unlimitedStorage: '扩展存储配额', clipboardWrite: '写入剪贴板',
+  webRequest: '网络请求事件', clipboardWrite: '写入剪贴板',
   contextMenus: '右键菜单',
 };
 

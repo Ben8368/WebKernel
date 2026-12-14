@@ -6,7 +6,7 @@ WebOS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗�
 
 ## 架构
 
-本仓库提供 MV3 宿主、权限、IPC、任务调度、包验证和运行时。React 工作台及所有业务实现在 WebOS。点击扩展图标打开或聚焦工作台，右侧面板通过 SDK 查看系统资源、内核调度和可选授权。见[内核说明](extension/README.md)。
+本仓库提供 MV3 宿主、权限、IPC、任务调度、包验证和运行时。React 工作台及所有业务实现在 WebOS。点击扩展图标打开或聚焦工作台，右侧面板通过 SDK 查看系统资源、内核调度和扩展更新。见[内核说明](extension/README.md)。
 
 「文件管理」「下载」和「应用中心」共用 `DesktopWindow` 的白色窗口模板。应用中心从 WebOS 读取签名目录，支持安装、更新、启用、停用和卸载。右上角的「核心」指示器使用签名 Core 客户端检查运行状态。
 
@@ -14,11 +14,13 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 安装
 
-1. 在 GitHub Releases 下载 `WebOS-v<版本>.zip`，解压到固定目录。
+1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases/latest)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 3. 固定「WebOS」，点击扩展图标打开独立工作台。
 
-### 从 AutoOAI 或 WebVPS 原地升级到 WebOS
+### 原地升级 WebOS、AutoOAI 或 WebVPS
+
+展开工作台右侧运行状态面板，可查看仍在授权窗口内的已登记新版本，并打开对应的 GitHub Release。下载 ZIP 后按以下步骤升级。
 
 1. 将签名 ZIP 解压到临时目录，确认新版的 `manifest.json` 位于其中的 `WebOS/` 内。
 2. 在 `chrome://extensions/` 打开现有扩展的「详细信息」，确认当初加载的目录。保留该目录原有的路径和名称（旧版通常为 `AutoOAI/`），用新版 `WebOS/` **里面的文件和子目录**替换该目录的内容。确认新版 `manifest.json` 直接位于原目录下。
@@ -44,12 +46,12 @@ MV3 仓库需要以下 Actions 配置：
 
 发布步骤：
 
-1. 修改 `package.json` 的 `version`（构建时会写入 `manifest.json`）并提交。
+1. 用 `npm version <版本> --no-git-tag-version` 同步 `package.json` 与锁文件并提交。构建从 `package.json` 读取版本并生成完整的 `dist/WebOS/manifest.json`。
 2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebOS-v<版本>.zip`。
-3. 把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`，供核心状态和核验流程验证。已登记的时间保持原值。
-4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
+3. 将发布摘要中的 `releasedAt` 和 `buildId` 分别登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]` 和 `releaseBuildIds[版本号]`。保留既有登记。
+4. 撤销发布时，将该版本的 `github-release-<id>` 加入 `revokedBuildIds`。更新提示会跳过已撤销、缺少构建 ID 或 ID 格式无效的版本。旧配置未提供构建 ID 时仍按原规则核验已安装的扩展。
 
-Core 的发布与运行配置维护见 Core 仓库 README。
+Wasm Core 的发布与运行配置见 WebOS 仓库 README。`build-meta.json` 的 `projectName: oai-ads-workflow` 是已发布构建凭证的签名协议字段。兼容旧版运行清单的下载来源也保留了历史仓库名。
 
 将 `release` Environment 限制为发布 tag 并配置审批人。发布标签规则保护已存在的 `v` 加数字开头的标签。工作流复核 GitHub 上 ZIP 资产的 SHA-256，将源码提交和摘要写入发布记录。迁移时用私钥备份配置 Environment Secret，核对发布配置后移除原仓库级同名 Secret。
 
@@ -58,6 +60,10 @@ Core 的发布与运行配置维护见 Core 仓库 README。
 地点核验把最近 100 条任务状态变更与检查点一同保存。工作台的后台 `read` 响应通过 `queue.events` 返回任务 ID、时间、状态、阶段和稳定错误码。日志条目仅记录诊断字段。
 
 配置、应用目录、驱动和运行时资产的下载地址由 `extension/lib/release-source.ts` 定义。替换分发服务时，需要同步调整浏览器的主机权限、下载来源校验和历史运行清单的兼容范围。签名、摘要、版本和撤销校验仍由各自协议负责。
+
+## 许可证
+
+本仓库以 GNU Affero General Public License 第 3 版（`AGPL-3.0-only`）授权。完整条款见 [LICENSE](LICENSE)，正式 ZIP 随附同一份许可证。ZIP 中的 `build-meta.json` 记录构建所用 WebKernel 和 WebOS 的源码提交。
 
 ## 本地开发
 
@@ -71,7 +77,7 @@ npm run build
 
 构建结果在 `dist/WebOS/`，可在 Chrome 开发者模式中加载并操作工作台。
 
-契约和 Chromium 回归默认使用同级 `../WebOS`。正式发布前在 `release` 环境设置 `WEBOS_RELEASE_SHA` 为经审查的 WebOS 完整提交哈希；工作流先组装再进入签名步骤。独立工作区需同时指定 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE`。
+契约和 Chromium 回归默认使用同级 `../WebOS`。跨仓契约改动可在 WebKernel 的 **Runtime Contract** 手动选择 WebKernel 分支，输入配套的 `webos_sha`，从运行摘要核对实际测试的两个 SHA。正式发布将 `WEBOS_RELEASE_SHA` 设为 WebOS `main` 历史中通过审查的完整 SHA。工作流在签名前用该提交构建 Wasm 并验证运行时契约。独立工作区需同时指定 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE`。
 
 ```powershell
 cargo build --manifest-path ../WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown

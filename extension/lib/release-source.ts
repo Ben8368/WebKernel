@@ -1,4 +1,5 @@
 const repository = 'Ben8368/WebOS';
+const extensionReleases = 'https://github.com/Ben8368/WebKernel/releases';
 
 export const releaseSource = {
   index(path: string) { return `https://raw.githubusercontent.com/${repository}/main/${path}`; },
@@ -13,3 +14,7 @@ export const releaseSource = {
     }
   },
 };
+
+export function extensionReleasePage(version: string) {
+  return `${extensionReleases}/tag/v${encodeURIComponent(version)}`;
+}

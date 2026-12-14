@@ -20,7 +20,7 @@ async function fixture(t) {
     assert.equal(dirname(root), resolve(tmpdir()));
     await rm(root, { recursive: true, force: true });
   });
-  for (const path of ["extension", "scripts", "package.json", "node_modules", ".product", "tsconfig.json"]) {
+  for (const path of ["extension", "scripts", "package.json", "node_modules", ".product", "tsconfig.json", "LICENSE"]) {
     await cp(new URL(`../${path}`, import.meta.url), join(root, path), { recursive: true });
   }
   const eventPath = join(root, "event.json");
@@ -85,6 +85,7 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.ok(!verify('RSA-SHA256', Buffer.from(JSON.stringify({ ...meta, webosSha: meta.kernelSha })), publicKey, Buffer.from(signature, 'base64')));
   assert.ok(verify("RSA-SHA256", Buffer.from(JSON.stringify(meta)), publicKey, Buffer.from(signature, "base64")));
   const manifest = await readJson(join(copy.output, "manifest.json"));
+  assert.equal((await readJson(join(copy.root, "extension", "manifest.json"))).version, undefined);
   assert.equal(manifest.version, packageJson.version);
   assert.equal(manifest.key, copy.env.CHROME_EXTENSION_PUBLIC_KEY_B64);
   assert.equal(manifest.name, "WebOS");
@@ -92,6 +93,7 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.equal(manifest.action.default_title, "打开 WebOS");
   assert.equal(manifest.description, "WebOS 工作台");
   assert.deepEqual(manifest.permissions, ["downloads", "system.cpu", "system.memory", "alarms", "storage", "scripting", "offscreen"]);
+  assert.ok(!manifest.optional_permissions.includes("unlimitedStorage"));
   assert.deepEqual(manifest.host_permissions, ["https://github.com/*", "https://release-assets.githubusercontent.com/*", "https://raw.githubusercontent.com/*"]);
   assert.deepEqual(manifest.optional_host_permissions, ["<all_urls>"]);
   assert.equal(manifest.web_accessible_resources, undefined);
@@ -109,6 +111,7 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.deepEqual((await readdir(join(copy.root, "dist"))).sort(), ["WebOS", archive]);
   const entries = unzipSync(await readFile(join(copy.root, "dist", archive)));
   assert.ok(entries["WebOS/manifest.json"]);
+  assert.deepEqual(Buffer.from(entries["WebOS/LICENSE"]), await readFile(join(copy.root, "LICENSE")));
   const workspaceScripts = Object.entries(entries)
     .filter(([path]) => path.endsWith(".js"))
     .map(([, bytes]) => Buffer.from(bytes).toString("utf8"))

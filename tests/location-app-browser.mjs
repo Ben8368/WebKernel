@@ -166,12 +166,14 @@ test('Chromium 自动恢复被终止的 Worker，并在应用升级后保留原�
     publishedAt: releasedAt, wasm: { url: corePath + 'core.wasm', size: wasm.length, sha256: wasmHash },
   }));
   const { artifactName, version } = await json(new URL('../package.json', import.meta.url));
+  const nextExtensionVersion = `${Number(version.split('.')[0]) + 1}.0.0`;
   assets.set(corePath + 'core.wasm', wasm);
   assets.set(corePath + 'runtime-manifest.json', wasmManifest);
   assets.set(corePath + 'runtime-manifest.sig', sign('RSA-SHA256', wasmManifest, privateKey).toString('base64'));
   assets.set(branch + 'runtime-config.json', JSON.stringify({
     schemaVersion: 2, enabled: true, minimumExtensionVersion: version, minimumCoreVersion: coreVersion,
-    latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt }, revokedBuildIds: [],
+    latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt, [nextExtensionVersion]: releasedAt },
+    releaseBuildIds: { [version]: 'github-release-42', [nextExtensionVersion]: 'github-release-43' }, revokedBuildIds: [],
   }));
 
   for (const name of ['extension', 'scripts', 'package.json', '.product', 'tsconfig.json']) {
@@ -283,6 +285,16 @@ taskServices.readChat = async (...args) => {
   }
 
   let page = await launch();
+  const requirePairedWebOsUi = process.env.WEBOS_PAIRED_UI === 'true';
+  const coreVersionLabel = page.locator('.rp-core-indicator[data-state="ready"] .rp-core-version');
+  await coreVersionLabel.waitFor();
+  assert.equal(await coreVersionLabel.textContent(), `v${coreVersion}`);
+  const upgrade = page.getByRole('link', { name: `下载 WebOS v${nextExtensionVersion}` });
+  if (requirePairedWebOsUi) await upgrade.waitFor();
+  if (await upgrade.count()) {
+    assert.equal(await upgrade.getAttribute('href'), `https://github.com/Ben8368/WebKernel/releases/tag/v${nextExtensionVersion}`);
+  }
+
   async function send(command) {
     const response = await page.evaluate(command => window.invoke(`location-check.${command.type}`, command), command);
     assert.ok(response?.queue, response?.error);
