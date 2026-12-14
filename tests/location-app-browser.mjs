@@ -212,7 +212,7 @@ const readChat = taskServices.readChat;
 taskServices.readChat = async (...args) => {
   const response = await readChat(...args);
   if (response.text?.includes('合成核验依据')) {
-    const token = args[2];
+    const token = args[3];
     const count = (await chrome.storage.session.get(token))[token] || 0;
     await chrome.storage.session.set({ [token]: count + 1 });
     return response;
