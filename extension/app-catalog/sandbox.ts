@@ -12,6 +12,7 @@ export async function runSandboxApp(
 ): Promise<SampleResult> {
   if (executable.runtime !== 'javascript') throw new Error('此应用需要工作流运行时。');
   const { source } = executable;
+  const deadline = Math.min(expires, Date.now() + 5000);
   const id = app.entry.id;
   signal.throwIfAborted();
   const session = createSandboxCapabilities(capabilities);
@@ -54,7 +55,7 @@ export async function runSandboxApp(
 
     const invoke = bindCapabilities(id, capabilities, async () => {
       const installed = current(await installedApps());
-      return !!installed && !done && Date.now() < expires;
+      return !!installed && !done && Date.now() < deadline;
     });
 
     async function handle(message: unknown) {
@@ -62,13 +63,14 @@ export async function runSandboxApp(
       const data = readMessage(message);
       const state = current(await installedApps());
       if (done) return;
-      if (!state || Date.now() >= expires) throw stopError();
+      if (!state || Date.now() >= deadline) throw stopError();
       switch (data?.type) {
         case 'request': {
           const { requestId, method } = data;
           const local = session.invoke(method, data.args, state.grants);
           const result = 'error' in local ? await invoke(method, data.args) : local;
-          if (done || Date.now() >= expires || !current(await installedApps())) return finish(stopError());
+          const valid = current(await installedApps());
+          if (done || Date.now() >= deadline || !valid) return finish(stopError());
           channel.port1.postMessage({ type: 'response', requestId, ...result });
           break;
         }
@@ -81,16 +83,16 @@ export async function runSandboxApp(
       }
     }
 
-    const timer = setTimeout(() => finish(new Error('沙箱应用运行超时，已终止。')), Math.min(5000, expires - Date.now()));
+    const timer = setTimeout(() => finish(new Error('沙箱应用运行超时，已终止。')), Math.max(0, deadline - Date.now()));
     signal.addEventListener('abort', abort, { once: true });
     chrome.storage.onChanged.addListener(changed);
-    channel.port1.onmessage = ({ data }) => { void handle(data).catch(finish); };
+    channel.port1.onmessage = ({ data }) => { void handle(data).catch(error => finish(error instanceof Error ? error : stopError())); };
     channel.port1.onmessageerror = () => finish(new Error('无法读取沙箱消息。'));
     async function start() {
       if (done) return;
       const state = current(await installedApps());
       if (done) return;
-      if (!state || Date.now() >= expires) throw stopError();
+      if (!state || Date.now() >= deadline) throw stopError();
       iframe.contentWindow.postMessage({ type: 'run-app', source }, '*', [channel.port2]);
     }
 

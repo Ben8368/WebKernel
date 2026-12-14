@@ -16,6 +16,7 @@ export const browserTabs = {
 };
 
 export const browserPermissions = {
+  has: (permission: chrome.runtime.ManifestPermission) => chrome.permissions.contains({ permissions: [permission] }),
   hasOrigins: (origins: string[]) => chrome.permissions.contains({ origins }),
   requestOrigins: (origins: string[]) => chrome.permissions.request({ origins }),
 };
@@ -33,6 +34,8 @@ export async function executeTopFrame<Args extends unknown[], T>(
 
 export const browserSystem = {
   platform: () => chrome.runtime.getPlatformInfo(),
+  idle: () => chrome.idle.queryState(60),
+  async displayCount() { return (await chrome.system.display.getInfo()).length; },
   async readCpu() { return chrome.system?.cpu?.getInfo(); },
   async readMemory() { return chrome.system?.memory?.getInfo(); },
 };
@@ -42,6 +45,10 @@ export function browserFeatures(api: typeof chrome = chrome) {
     tabs: typeof api.tabs?.get === 'function' && typeof api.tabs?.create === 'function',
     scripting: typeof api.scripting?.executeScript === 'function',
     hostPermissions: typeof api.permissions?.contains === 'function',
+    platform: typeof api.runtime?.getPlatformInfo === 'function',
+    idle: typeof api.idle?.queryState === 'function',
+    display: typeof api.system?.display?.getInfo === 'function',
+    downloads: typeof api.downloads?.search === 'function',
     cpu: typeof api.system?.cpu?.getInfo === 'function',
     memory: typeof api.system?.memory?.getInfo === 'function',
   };

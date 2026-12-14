@@ -40,17 +40,17 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   function publish(sequence, entry, revokedManifestDigests = []) {
     return signAppDocument({ ...initialDocument, sequence, apps: [entry], revokedManifestDigests }, privateKey);
   }
-  function version(version, source, capabilities = ['host.capabilities', 'sample.records']) {
+  function version(version, source, capabilities = ['host.capabilities', 'sample.records'], entry = initialEntry) {
     const hostApiVersion = capabilities.includes('sample.read') ? 1 : 3;
     const manifest = signAppDocument({
-      schemaVersion: 1, type: 'app-package', id: initialEntry.id, version, minimumHostVersion: '0.1.0', hostApiVersion,
+      schemaVersion: 1, type: 'app-package', id: entry.id, version, minimumHostVersion: '0.1.0', hostApiVersion,
       runtime: hostApiVersion === 1 ? undefined : 'javascript',
       capabilities, entry: { file: 'app.js', size: source.length, sha256: digest(source) },
     }, privateKey);
-    const base = `${repo}app-${initialEntry.id}-v${version}`;
+    const base = `${repo}app-${entry.id}-v${version}`;
     assets.set(`${base}/app-manifest.json`, manifest);
     assets.set(`${base}/app.js`, source);
-    return { ...initialEntry, version, manifestSha256: digest(manifest) };
+    return { ...entry, version, manifestSha256: digest(manifest) };
   }
   const invalidSignature = JSON.parse(initialCatalog);
   invalidSignature.signature = (invalidSignature.signature.startsWith('A') ? 'B' : 'A') + invalidSignature.signature.slice(1);
@@ -384,6 +384,36 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       await shortcut.waitFor();
       await card.getByRole('button', { name: '卸载', exact: true }).click();
       await shortcut.waitFor({ state: 'hidden' });
+    }
+    if (requirePairedWebOsUi) {
+      // 一个沙箱保持运行，另一个经 HAL 读取汇总值。停止前者不影响后者的结果。
+      const waiting = version('1.0.0', Buffer.from('self.onmessage = () => {};'), [],
+        { ...initialEntry, id: 'wait-demo', title: '等待示例' });
+      const summary = version('1.0.0', Buffer.from(`
+        self.onmessage = ({ data }) => {
+          if (data.type === 'start') self.postMessage({ type: 'request', requestId: 1, method: 'system.cpu' });
+          if (data.type === 'response' && data.requestId === 1 && Number.isInteger(data.value)) {
+            self.postMessage({ type: 'result', title: '并行读取成功', rows: [] });
+          }
+        };`), ['system.cpu'], { ...initialEntry, id: 'cpu-demo', title: '处理器示例' });
+      index = signAppDocument({
+        ...initialDocument, sequence: 12, apps: [waiting, summary], revokedManifestDigests: revocations,
+      }, rotation.privateKey);
+      await refresh();
+      const card = entry => page.locator('.signed-app-card').filter({ has: page.getByText(entry.title, { exact: true }) });
+      for (const entry of [waiting, summary]) {
+        await card(entry).getByRole('button', { name: '安装', exact: true }).click();
+        await button(entry === waiting ? '确认安装' : '授权并安装').click();
+        await card(entry).getByRole('button', { name: '运行', exact: true }).waitFor();
+      }
+      await card(waiting).getByRole('button', { name: '运行', exact: true }).click();
+      await page.locator('iframe[title="应用沙箱"]').waitFor({ state: 'attached' });
+      await card(summary).getByRole('button', { name: '运行', exact: true }).click();
+      await visible('并行读取成功');
+      await button('停止运行').click();
+      await visible('应用运行已停止。');
+      await visible('并行读取成功');
+      assert.equal(await page.locator('iframe[title="应用沙箱"]').count(), 0);
     }
   } catch (error) {
     t.diagnostic(JSON.stringify(browserErrors));

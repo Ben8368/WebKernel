@@ -76,3 +76,32 @@ test('IPC 绑定顶层文档，不接受其他文档重放或未注册方法', a
   assert.equal(responses.filter(r => r.ok).length, 1);
   assert.equal(calls, 1);
 });
+
+test('HAL 只返回授权的汇总值，每次复查当前权限且不暴露浏览器对象', async t => {
+  const allowed = new Set(['downloads', 'system.cpu']);
+  let active = true;
+  let queries = 0;
+  globalThis.chrome = {
+    permissions: { contains: async ({ permissions }) => permissions.every(p => allowed.has(p)) },
+    runtime: { id: 'self', getPlatformInfo: async () => ({ os: 'win', arch: 'x86-64', extra: 'hidden' }) },
+    system: {
+      display: { getInfo: async () => { queries++; return [{ name: 'hidden' }]; } },
+      cpu: { getInfo: async () => ({ numOfProcessors: 8, modelName: 'hidden' }) },
+    },
+    downloads: { search: async () => [{ byExtensionId: 'self', url: 'hidden' }, { byExtensionId: 'other' }] },
+  };
+  t.after(() => delete globalThis.chrome);
+  const call = bindCapabilities('demo', ['system.platform', 'system.displays', 'system.cpu', 'downloads.active'], async () => active);
+  assert.deepEqual(await call('system.platform'), { value: { os: 'win', arch: 'x86-64' } });
+  assert.deepEqual(await call('system.cpu'), { value: 8 });
+  assert.deepEqual(await call('downloads.active'), { value: 1 });
+  assert.ok((await call('system.displays')).error);
+  assert.equal(queries, 0);
+  allowed.add('system.display');
+  assert.deepEqual(await call('system.displays'), { value: 1 });
+  assert.ok((await call('system.displays', 'one')).error);
+  active = false;
+  assert.ok((await call('system.displays')).error);
+  assert.equal(queries, 1);
+  assert.ok((await call('system.platform')).error);
+});
