@@ -224,7 +224,7 @@ export async function sendChat(chat: Chat, settings: Settings, adapter: DoubaoAd
   if (!result.clicked) throw new Error('发送状态不明确。');
 }
 
-export async function reconnectChat(job: Job, signal: AbortSignal, settings: Settings): Promise<Chat> {
+export async function reconnectChat(job: Job, signal: AbortSignal, settings: Settings, adapter: DoubaoAdapter): Promise<Chat> {
   const address = conversationUrl(job.aiUrl);
   if (job.chat) {
     try {
@@ -237,7 +237,7 @@ export async function reconnectChat(job: Job, signal: AbortSignal, settings: Set
     const chat = await bindChat(job.aiTab);
     const original = conversationUrl(chat.url);
     if (original) {
-      const reply = await readChat(chat, settings, job.token, original);
+      const reply = await readChat(chat, settings, adapter, job.token, original);
       signal.throwIfAborted();
       if (reply.text?.includes(job.token) && !reply.composerText?.includes(job.token)) return chat;
     }

@@ -16,7 +16,7 @@ export async function recoverReply(job: Job, settings: Settings, save: Checkpoin
   const stableReads = workflow?.definition.workflow.stableReplyReads ?? 3;
   await services.requireSitePermissions(true);
   const core = await services.assertCoreReady(job.core);
-  const chat = await services.reconnectChat(job, signal, settings);
+  const chat = await services.reconnectChat(job, signal, settings, doubao);
   await save({ chat, core });
   let previous = '';
   let parsedText = '';
