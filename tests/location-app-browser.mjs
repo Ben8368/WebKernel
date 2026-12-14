@@ -106,8 +106,12 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const updatedDriverAsset = signDriver(updatedDriverDocument);
   const secondDriver = { id: firstDriver.id, version: updatedDriverDocument.version, sha256: hash(updatedDriverAsset) };
   assets.set(repo + 'driver-xhs-search-v1.1.0/driver.json', updatedDriverAsset);
-  const [bundle] = (await buildAppDistribution({ key: privateKey, sequence: 1, output: generated }))
-    .filter(item => item.entry.id === 'location-check');
+  const packages = await buildAppDistribution({ key: privateKey, sequence: 1, output: generated });
+  const [bundle] = packages.filter(item => item.entry.id === 'location-check');
+  for (const pkg of packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id))) {
+    assets.set(repo + pkg.tag + '/app-manifest.json', await readFile(join(generated, pkg.tag, 'app-manifest.json')));
+    assets.set(repo + pkg.tag + '/site-adapter.json', await readFile(join(generated, pkg.tag, 'site-adapter.json')));
+  }
   const initialCatalog = await readFile(join(generated, 'catalog.json'));
   const pathV1 = join(generated, bundle.tag);
   const initialManifest = await readFile(join(pathV1, 'app-manifest.json'));
@@ -165,10 +169,16 @@ test('Chromium updates a signed location app and restarts the old job with its o
   const backgroundPath = join(root, 'extension', 'background-entry.ts');
   const workspaceEntry = join(root, 'extension', 'auto-oai', 'src', 'shell', 'app', 'main.tsx');
   await writeFile(workspaceEntry, await readFile(workspaceEntry, 'utf8') + `
-import { installApp, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
+import { installApp, installedApps, prepareApp, refreshCatalog } from '../../../../app-catalog/manager';
 Object.assign(window, {
   async installLocationFixture() {
     const catalog = await refreshCatalog();
+    const state = await installedApps();
+    for (const id of ['xhs-adapter', 'doubao-adapter']) {
+      if (state.apps.some(app => app.entry.id === id && app.enabled)) continue;
+      const adapter = await prepareApp(catalog.apps.find(item => item.id === id));
+      await installApp(adapter, []);
+    }
     const entry = catalog.apps.find(item => item.id === 'location-check');
     const candidate = await prepareApp(entry);
     await installApp(candidate, ['location.check']);
