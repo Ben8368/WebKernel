@@ -29,6 +29,7 @@ async function fixture(t) {
     env: {
       ...process.env,
       GITHUB_EVENT_NAME: "release",
+      GITHUB_SHA: '1'.repeat(40), WEBOS_SHA: '2'.repeat(40),
       GITHUB_EVENT_PATH: eventPath,
       CORE_RUNTIME_PUBLIC_KEY_B64: runtimePublicKey.export({ type: "spki", format: "der" }).toString("base64"),
       CORE_APP_PUBLIC_KEY_B64: appPublicKey.export({ type: "spki", format: "der" }).toString("base64"),
@@ -54,6 +55,11 @@ test("release metadata is tied to the published release and is stable when rebui
     release: { id: 42, draft: false, prerelease: false, tag_name: `v${packageJson.version}`, published_at: copy.releasedAt },
   });
   const args = ["scripts/build.mjs", "--release"];
+  for (const name of ['WEBOS_SHA', 'GITHUB_SHA']) {
+    const result = run({ ...copy, env: { ...copy.env, [name]: 'main' } }, args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /WEBOS_SHA/);
+  }
   for (const name of ["CORE_DRIVER_PUBLIC_KEY_B64", "CORE_APP_ROTATION_PUBLIC_KEY_B64"]) {
     const env = {
       ...copy.env,
@@ -74,6 +80,9 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.equal(meta.releasedAt, copy.releasedAt);
   assert.equal(Date.parse(meta.expiresAt) - Date.parse(meta.releasedAt), 30 * 24 * 60 * 60 * 1000);
   assert.equal(meta.buildId, "github-release-42");
+  assert.equal(meta.kernelSha, copy.env.GITHUB_SHA);
+  assert.equal(meta.webosSha, copy.env.WEBOS_SHA);
+  assert.ok(!verify('RSA-SHA256', Buffer.from(JSON.stringify({ ...meta, webosSha: meta.kernelSha })), publicKey, Buffer.from(signature, 'base64')));
   assert.ok(verify("RSA-SHA256", Buffer.from(JSON.stringify(meta)), publicKey, Buffer.from(signature, "base64")));
   const manifest = await readJson(join(copy.output, "manifest.json"));
   assert.equal(manifest.version, packageJson.version);

@@ -64,7 +64,7 @@ const chatPage = `<meta charset="utf-8">
   restore();
 </script>`;
 
-test('Chromium updates a signed location app and restarts the old job with its original policy and one send', { timeout: 120_000 }, async t => {
+test('Chromium 自动恢复被终止的 Worker，并在应用升级后保留原任务策略且不重发', { timeout: 180_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const core = resolve(process.env.CORE_WORKSPACE || '../WebOS');
   const webOs = core;
@@ -211,6 +211,8 @@ Object.assign(window, {
 `);
   await writeFile(backgroundPath, `
 import { taskServices } from '@os/apps/location-check/src/executor';
+import { bootId } from '@kernel/power';
+globalThis.fixtureBoot = bootId;
 const fetchOriginal = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   if (String(url).startsWith('https://img.xhscdn.com/')) return fetchOriginal(chrome.runtime.getURL('static/wallpaper.webp'), options);
@@ -234,7 +236,7 @@ taskServices.readChat = async (...args) => {
   if (response.text?.includes('合成核验依据')) {
     const token = args[3];
     const count = (await chrome.storage.session.get(token))[token] || 0;
-    await chrome.storage.session.set({ [token]: count + 1 });
+    await chrome.storage.session.set({ [token]: count + 1, ['boot-' + token]: bootId });
     return response;
   }
   return { ...response, text: '回复尚未生成' };
@@ -244,6 +246,7 @@ taskServices.readChat = async (...args) => {
     cwd: root,
     env: {
       ...process.env, GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
+      GITHUB_SHA: '1'.repeat(40), WEBOS_SHA: '2'.repeat(40),
       BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ format: 'pem', type: 'pkcs8' })).toString('base64'),
       CORE_RUNTIME_PUBLIC_KEY_B64: key, CHROME_EXTENSION_PUBLIC_KEY_B64: key, CORE_APP_PUBLIC_KEY_B64: key,
       CORE_DRIVER_PUBLIC_KEY_B64: driverPublicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
@@ -321,6 +324,49 @@ taskServices.readChat = async (...args) => {
     await page.waitForFunction(() => typeof window.installLocationFixture === 'function');
     await page.evaluate(() => window.installLocationFixture());
     await assertLocationInstalled();
+    const interrupted = await start('合成地点中断');
+    const chat = await sentFrom(interrupted);
+    const workspace = page.url();
+    const worker = context.serviceWorkers()[0];
+    const before = await worker.evaluate(() => globalThis.fixtureBoot);
+    assert.ok(before);
+    const observer = await context.newPage();
+    await observer.goto(new URL('manifest.json', workspace).href);
+    await page.close();
+    const cdp = await context.newCDPSession(observer);
+    let version;
+    cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      version = versions.find(v => v.scriptURL === worker.url()) ?? version;
+    });
+    await cdp.send('ServiceWorker.enable');
+    for (let i = 0; i < 50 && !version; i++) await delay(100);
+    assert.equal(version?.runningStatus, 'running');
+    await cdp.send('ServiceWorker.stopWorker', { versionId: version.versionId });
+    for (let i = 0; i < 50 && version.runningStatus !== 'stopped'; i++) await delay(100);
+    assert.equal(version.runningStatus, 'stopped');
+    await cdp.detach();
+    await chat.evaluate(token => window.seedReply(token), interrupted.token);
+    // 仅读取扩展会话存储，不向后台发送 IPC。Playwright 可能复用同一个 Worker 句柄。
+    const reads = JSON.parse(initialSource).workflow.stableReplyReads;
+    let after;
+    for (let i = 0; i < 150; i++) {
+      const snapshot = await observer.evaluate(token => chrome.storage.session.get([token, 'boot-' + token]), interrupted.token);
+      if (snapshot[interrupted.token] >= reads) {
+        after = snapshot['boot-' + interrupted.token];
+        break;
+      }
+      await delay(500);
+    }
+    assert.ok(after && after !== before);
+    await observer.close();
+    page = await context.newPage();
+    await page.goto(workspace);
+    await page.waitForFunction(() => typeof window.invoke === 'function');
+    const resumed = await waitJob(interrupted.place, job => job.status === 'done');
+    assert.equal(resumed.token, interrupted.token);
+    assert.equal(resumed.aiUrl, interrupted.aiUrl);
+    assert.equal(resumed.results.length, 5);
+    await chat.close();
     await page.evaluate(() => {
       window.taskEvents = 0;
       const port = chrome.runtime.connect({ name: 'workspace:location-check' });
@@ -387,6 +433,7 @@ taskServices.readChat = async (...args) => {
     assert.equal(await readCount(done), v2Definition.workflow.stableReplyReads);
     await closed;
     assert.deepEqual(sends, [
+      { token: interrupted.token, attachments: 5 },
       { token: old.token, attachments: 5 }, { token: fresh.token, attachments: 5 },
     ]);
   } catch (error) {

@@ -1,9 +1,9 @@
-import { scheduleWatchdog, withLease } from './power';
+import { registerWatchdog, scheduleWatchdog, withLease } from './power';
 export type TaskStore<State> = { load(): Promise<State>; save(state: State): Promise<void> };
 
 export function createTaskRuntime<State>(
   store: TaskStore<State>,
-  process: (signal: AbortSignal) => Promise<void>,
+  process: (signal: AbortSignal, progress: () => void) => Promise<void>,
   onError: (error: unknown) => void,
 ) {
   let lane = Promise.resolve<unknown>(undefined);
@@ -27,7 +27,7 @@ export function createTaskRuntime<State>(
   function kick() {
     if (worker) return worker.done;
     const abort = new AbortController();
-    const done = Promise.resolve().then(() => withLease('task', () => process(abort.signal))).catch(error => {
+    const done = Promise.resolve().then(() => withLease('task', progress => process(abort.signal, progress))).catch(error => {
       if (!abort.signal.aborted) onError(error);
     }).finally(() => { worker = undefined; });
     worker = { abort, done };
@@ -42,6 +42,7 @@ export function createTaskRuntime<State>(
 }
 
 export function registerTaskWakeup(name: string, create: (schedule: (active: boolean) => Promise<void>) => () => Promise<void>) {
+  registerWatchdog(name);
   const kick = create(active => scheduleWatchdog(name, active));
   let recovering: Promise<void> | undefined;
   function recover() {

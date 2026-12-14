@@ -10,6 +10,8 @@ permissions:
 
 env:
   WEBOS_WORKSPACE: core
+  # 仅配套迁移 PR 和该分支的 push 使用固定版本，合并后恢复 main。
+  WEBOS_REF: ${{ (github.event.pull_request.number == 24 || github.ref == 'refs/heads/codex/webkernel-microkernel') && '2ed477220dddd9627ee80ddfb203080892fe83ac' || 'refs/heads/main' }}
 
 jobs:
   test-and-build:
@@ -23,7 +25,7 @@ jobs:
         with:
           repository: Ben8368/WebOS
           path: core
-          ref: main
+          ref: ${{ env.WEBOS_REF }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -48,7 +50,7 @@ jobs:
         with:
           repository: Ben8368/WebOS
           path: core
-          ref: main
+          ref: ${{ env.WEBOS_REF }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

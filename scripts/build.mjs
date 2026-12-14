@@ -94,6 +94,11 @@ if (isRelease) {
     throw new Error("Release packaging requires the signing, Core runtime and Chrome extension public keys.");
   }
   meta.buildId = `github-release-${release.id}`;
+  for (const sha of [process.env.GITHUB_SHA, process.env.WEBOS_SHA]) {
+    if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('发布构建需要完整的 GITHUB_SHA 和 WEBOS_SHA。');
+  }
+  meta.kernelSha = process.env.GITHUB_SHA;
+  meta.webosSha = process.env.WEBOS_SHA;
   meta.releasedAt = new Date(releasedAt).toISOString();
   meta.expiresAt = new Date(expiresAt).toISOString();
   const privateKey = createPrivateKey(Buffer.from(BUILD_SIGNING_PRIVATE_KEY_B64, "base64").toString("utf8"));

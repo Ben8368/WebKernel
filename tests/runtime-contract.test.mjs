@@ -40,6 +40,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
     env: {
       ...process.env,
       GITHUB_EVENT_NAME: "release",
+      GITHUB_SHA: '1'.repeat(40), WEBOS_SHA: '2'.repeat(40),
       GITHUB_EVENT_PATH: eventPath,
       BUILD_SIGNING_PRIVATE_KEY_B64: privateKeyB64,
       CORE_RUNTIME_PUBLIC_KEY_B64: publicKeyB64,
