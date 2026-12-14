@@ -296,6 +296,14 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       ['fetcher', '下载', '无任务', 'desktop.json', '确认安装'],
     ];
     const entries = [];
+    const adapters = ['xhs-adapter', 'doubao-adapter'];
+    for (const id of adapters) {
+      const pkg = packages.find(bundle => bundle.entry.id === id);
+      entries.push(pkg.entry);
+      for (const asset of ['app-manifest.json', 'site-adapter.json']) {
+        assets.set(`${repo}${pkg.tag}/${asset}`, await readFile(join(generated, pkg.tag, asset)));
+      }
+    }
     for (const [id, , , file] of desktopCases) {
       const pkg = packages.find(bundle => bundle.entry.id === id);
       entries.push(pkg.entry);
@@ -307,6 +315,12 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       ...initialDocument, sequence: 11, apps: entries, revokedManifestDigests: revocations,
     }, rotation.privateKey);
     await refresh();
+    for (const [id, title] of [['xhs-adapter', '小红书'], ['doubao-adapter', '豆包']]) {
+      const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
+      await card.getByRole('button', { name: '安装', exact: true }).click();
+      await button('确认安装').click();
+      await card.getByText('已安装 1.0.0 · 已启用', { exact: true }).waitFor();
+    }
     for (const [id, title, content, , confirmation] of desktopCases) {
       const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
       const shortcut = page.locator('#desktop-' + id);
