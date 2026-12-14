@@ -172,7 +172,8 @@ test('Chromium 自动恢复被终止的 Worker，并在应用升级后保留原�
   assets.set(corePath + 'runtime-manifest.sig', sign('RSA-SHA256', wasmManifest, privateKey).toString('base64'));
   assets.set(branch + 'runtime-config.json', JSON.stringify({
     schemaVersion: 2, enabled: true, minimumExtensionVersion: version, minimumCoreVersion: coreVersion,
-    latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt, [nextExtensionVersion]: releasedAt }, revokedBuildIds: [],
+    latestCoreVersion: coreVersion, releaseWindows: { [version]: releasedAt, [nextExtensionVersion]: releasedAt },
+    releaseBuildIds: { [version]: 'github-release-42', [nextExtensionVersion]: 'github-release-43' }, revokedBuildIds: [],
   }));
 
   for (const name of ['extension', 'scripts', 'package.json', '.product', 'tsconfig.json']) {

@@ -48,8 +48,8 @@ MV3 仓库需要以下 Actions 配置：
 
 1. 用 `npm version <版本> --no-git-tag-version` 同步 `package.json` 与锁文件并提交。构建从 `package.json` 读取版本并生成完整的 `dist/WebOS/manifest.json`。
 2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebOS-v<版本>.zip`。
-3. 把正式发布的 `releasedAt` 原样登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]`，供核心状态和核验流程验证。已登记的时间保持原值。
-4. 需要撤销某个发布时，在 Core 仓库把其 `github-release-<id>` 加入 `revokedBuildIds`。
+3. 将发布摘要中的 `releasedAt` 和 `buildId` 分别登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]` 和 `releaseBuildIds[版本号]`。保留既有登记。
+4. 撤销发布时，将该版本的 `github-release-<id>` 加入 `revokedBuildIds`。更新提示会跳过已撤销、缺少构建 ID 或 ID 格式无效的版本。旧配置未提供构建 ID 时仍按原规则核验已安装的扩展。
 
 Wasm Core 的发布与运行配置见 WebOS 仓库 README。`build-meta.json` 的 `projectName: oai-ads-workflow` 是已发布构建凭证的签名协议字段。兼容旧版运行清单的下载来源也保留了历史仓库名。
 
