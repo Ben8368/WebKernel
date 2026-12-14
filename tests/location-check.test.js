@@ -42,8 +42,15 @@ function stored(initial, beforeSave = () => {}) {
 }
 
 function fixture(overrides = {}) {
+  const adapterArtifacts = {
+    'xhs-adapter': { entry: { id: 'xhs-adapter', version: '1.0.0', manifestSha256: 'b'.repeat(64) } },
+    'doubao-adapter': { entry: { id: 'doubao-adapter', version: '1.0.0', manifestSha256: 'c'.repeat(64) } },
+  };
   return {
     getLocationWorkflow: async (pinned = artifact) => ({ artifact: pinned, definition }),
+    getSiteAdapter: async (id, pinned = adapterArtifacts[id]) => ({
+      artifact: pinned, adapter: { id, origin: id === 'xhs-adapter' ? 'https://www.xiaohongshu.com' : origin },
+    }),
     requireSitePermissions: async () => {},
     assertCoreReady: async expected => { assert.ok(!expected || expected.wasmHash === core.wasmHash); return core; },
     findCovers: async () => Array.from({ length: 5 }, () => ({})),
@@ -54,7 +61,7 @@ function fixture(overrides = {}) {
     prepareChat: async () => {},
     sendChat: async () => {},
     reconnectChat: async () => chat,
-    readChat: async (_chat, _settings, token) => ({ text: `END_${token}`, url: `${origin}/chat/fixture` }),
+    readChat: async (_chat, _settings, _adapter, token) => ({ text: `${token}\nEND_${token}`, url: `${origin}/chat/fixture` }),
     parseCoreReply: async (_text, _token, expected) => { assert.deepEqual(expected, core); return results; },
     ...overrides,
   };
@@ -235,7 +242,7 @@ test('pausing during upload leaves a review checkpoint and cannot reach send', a
   let uploadSignal;
   let sends = 0;
   const services = fixture({
-    prepareChat: async (_chat, _settings, _files, _prompt, _token, signal) => {
+    prepareChat: async (_chat, _settings, _adapter, _files, _prompt, _token, signal) => {
       uploadSignal = signal;
       markUploading();
       await uploadFinished;
