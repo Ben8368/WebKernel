@@ -21,6 +21,7 @@ const denied = { error: 'permission-denied' } as const;
 
 export function createSandboxCapabilities(declared: readonly Capability[]) {
   const resources = new Set<string>();
+  let closed = false;
   const sandboxMethods = {
     'sample.read': { capability: 'sample.read', run: (args: unknown) => args === undefined ? { value: sample } : denied },
     'host.capabilities': {
@@ -47,9 +48,9 @@ export function createSandboxCapabilities(declared: readonly Capability[]) {
   } satisfies Record<string, { capability: Capability; run(args: unknown): unknown }>;
 
   return {
-    close: () => resources.clear(),
+    close() { closed = true; resources.clear(); },
     invoke(method: unknown, args: unknown, grants: readonly Capability[]) {
-      if (typeof method !== 'string' || !Object.hasOwn(sandboxMethods, method)) return denied;
+      if (closed || typeof method !== 'string' || !Object.hasOwn(sandboxMethods, method)) return denied;
       const handler = sandboxMethods[method as keyof typeof sandboxMethods];
       if (!declared.includes(handler.capability) || !grants.includes(handler.capability)) return denied;
       return handler.run(args);

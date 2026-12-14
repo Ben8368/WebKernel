@@ -236,5 +236,7 @@ test('resource handles are bound to one sandbox run and its current grants', () 
   assert.deepEqual(first.invoke('sample.get', handle, capabilities), denied);
   const { value: other } = first.invoke('sample.open', undefined, capabilities);
   first.close();
+  assert.deepEqual(first.invoke('sample.open', undefined, capabilities), denied);
+  assert.ok(second.invoke('sample.open', undefined, capabilities).value);
   assert.deepEqual(first.invoke('sample.get', other, capabilities), denied);
 });
