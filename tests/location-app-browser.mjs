@@ -286,9 +286,9 @@ taskServices.readChat = async (...args) => {
 
   let page = await launch();
   const requirePairedWebOsUi = process.env.WEBOS_PAIRED_UI === 'true';
-  const coreVersionLabel = page.locator('.rp-core-version');
-  if (requirePairedWebOsUi) await coreVersionLabel.waitFor();
-  if (await coreVersionLabel.count()) assert.equal(await coreVersionLabel.textContent(), `v${coreVersion}`);
+  const coreVersionLabel = page.locator('.rp-core-indicator[data-state="ready"] .rp-core-version');
+  await coreVersionLabel.waitFor();
+  assert.equal(await coreVersionLabel.textContent(), `v${coreVersion}`);
   const upgrade = page.getByRole('link', { name: `下载 WebOS v${nextExtensionVersion}` });
   if (requirePairedWebOsUi) await upgrade.waitFor();
   if (await upgrade.count()) {
