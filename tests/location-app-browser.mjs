@@ -109,7 +109,9 @@ test('Chromium updates a signed location app and restarts the old job with its o
   assets.set(repo + 'driver-xhs-search-v1.1.0/driver.json', updatedDriverAsset);
   const packages = await buildAppDistribution({ key: privateKey, sequence: 1, output: generated });
   const [bundle] = packages.filter(item => item.entry.id === 'location-check');
-  for (const pkg of packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id))) {
+  const adapterBundles = packages.filter(item => ['xhs-adapter', 'doubao-adapter'].includes(item.entry.id));
+  const siteApplications = adapterBundles.map(({ entry: { id, version, manifestSha256 } }) => ({ id, version, manifestSha256 }));
+  for (const pkg of adapterBundles) {
     assets.set(repo + pkg.tag + '/app-manifest.json', await readFile(join(generated, pkg.tag, 'app-manifest.json')));
     assets.set(repo + pkg.tag + '/site-adapter.json', await readFile(join(generated, pkg.tag, 'site-adapter.json')));
   }
@@ -307,7 +309,7 @@ taskServices.readChat = async (...args) => {
     await page.waitForFunction(() => window.taskEvents > 0);
     assert.deepEqual(old.application, { id: bundle.entry.id, version: bundle.entry.version, manifestSha256: bundle.entry.manifestSha256 });
     assert.deepEqual(old.core, { coreVersion, wasmHash });
-    assert.deepEqual(old.searchDriver, firstDriver);
+    assert.deepEqual(old.siteApplications, siteApplications);
     const oldTab = await sentFrom(old);
     await send({ type: 'pause' });
     await waitJob(oldPlace, job => job.status === 'uncertain');
@@ -342,7 +344,7 @@ taskServices.readChat = async (...args) => {
     const recovered = await waitJob(oldPlace, job => job.status === 'done');
     assert.deepEqual(recovered.application, old.application);
     assert.deepEqual(recovered.core, old.core);
-    assert.deepEqual(recovered.searchDriver, firstDriver);
+    assert.deepEqual(recovered.siteApplications, siteApplications);
     assert.equal(recovered.token, old.token);
     assert.equal(recovered.aiUrl, old.aiUrl);
     assert.equal(recovered.results.length, 5);
@@ -351,7 +353,7 @@ taskServices.readChat = async (...args) => {
     const fresh = await start(newPlace);
     assert.deepEqual(fresh.application, { id: v2Entry.id, version: v2, manifestSha256: v2Entry.manifestSha256 });
     assert.deepEqual(fresh.core, old.core);
-    assert.deepEqual(fresh.searchDriver, secondDriver);
+    assert.deepEqual(fresh.siteApplications, siteApplications);
     const newTab = await sentFrom(fresh);
     const closed = newTab.waitForEvent('close', { timeout: 10_000 });
     const sends = await newTab.evaluate(token => {
