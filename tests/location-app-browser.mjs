@@ -67,7 +67,8 @@ const chatPage = `<meta charset="utf-8">
 test('Chromium updates a signed location app and restarts the old job with its original policy and one send', { timeout: 120_000 }, async t => {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const core = resolve(process.env.CORE_WORKSPACE || 'vendor/WebOS');
-  const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(core, 'scripts/build-app-distribution.mjs')));
+  const webOs = resolve('vendor/WebOS');
+  const { buildAppDistribution, signAppDocument } = await import(pathToFileURL(join(webOs, 'scripts/build-app-distribution.mjs')));
   const { buildDriverDistribution } = await import(pathToFileURL(join(core, 'scripts/build-driver-distribution.mjs')));
   const root = await mkdtemp(join(tmpdir(), 'autooai-location-app-test-'));
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
