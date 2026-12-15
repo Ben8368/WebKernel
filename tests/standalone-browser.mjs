@@ -102,7 +102,7 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
     if (url.startsWith('chrome-extension:')) return route.continue();
     const isCatalog = url === 'https://raw.githubusercontent.com/Ben8368/WebOS/main/registry/catalog.json';
     if (isCatalog && ++catalogReads === failAt) return route.abort();
-    if (isCatalog && hold) {
+    if (isCatalog && hold && (!hold.at || hold.at === catalogReads)) {
       hold.started.resolve();
       await hold.resume.promise;
     }
@@ -187,6 +187,23 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
       throw new Error(await page.locator('#notice').innerText(), {cause: error});
     });
     assert.equal(catalogReads, startCount + 2);
+    await button('清除分组记录').click();
+    await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
+    const observer = await context.newPage();
+    await observer.goto(new URL('workspace.html', worker.url()).href);
+    await observer.getByRole('button', { name: '分组运行', exact: true }).waitFor();
+    await observer.getByRole('textbox').fill(text);
+    hold = { started: Promise.withResolvers(), resume: Promise.withResolvers(), at: catalogReads + 2 };
+    try {
+      await observer.getByRole('button', { name: '后台处理' }).click();
+      await card.getByText('分组进度 · 1/2').waitFor();
+      await hold.started.promise;
+      await observer.close();
+    } finally {
+      hold.resume.resolve();
+      hold = undefined;
+    }
+    await card.getByText('分组进度 · 2/2').waitFor();
     await button('清除分组记录').click();
     await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
     failAt = catalogReads + 2;

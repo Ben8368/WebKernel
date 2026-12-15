@@ -209,6 +209,12 @@ async function render() {
           hint.textContent = batch ? '请重新输入相同的分组文本，从下一组继续。'
             : '用空行分隔，最多 16 组。分组运行会在本机保存进度和各组结果，结果可能包含输入内容。';
           card.append(hint);
+          action(card, '后台处理', async () => {
+            notice.textContent = '后台正在处理分组。';
+            await invoke('workflow.run', { id, digest, input: readInput(), catalogDigest: catalog?.digest,
+              completed: batch?.results.length ?? 0 });
+            notice.textContent = '后台分组已完成。';
+          });
           action(card, batch ? '继续分组运行' : '分组运行', () => launch(installed.entry, readInput(), { previous: batch }));
         }
       }

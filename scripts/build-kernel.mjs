@@ -50,20 +50,20 @@ const manifest = {
   sandbox: base.sandbox, content_security_policy: {
     ...base.content_security_policy, extension_pages: "script-src 'self'; object-src 'none';",
   },
-  permissions: ['alarms', 'storage', 'system.cpu', 'system.memory'], host_permissions: base.host_permissions,
+  permissions: ['offscreen', 'alarms', 'storage', 'system.cpu', 'system.memory'], host_permissions: base.host_permissions,
 };
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await cp(resolve(root, 'extension/icons'), resolve(out, 'icons'), { recursive: true });
-for (const path of ['standalone/workspace.html', 'standalone/workspace.css', 'app-catalog/app-sandbox.html']) {
+for (const path of ['standalone/batch.html', 'standalone/workspace.html', 'standalone/workspace.css', 'app-catalog/app-sandbox.html']) {
   await cp(resolve(root, 'extension', path), resolve(out, path.split('/').at(-1)));
 }
 const { metafile } = await build({
   absWorkingDir: root, outdir: out, tsconfig: 'tsconfig.kernel.json', bundle: true, metafile: true,
   platform: 'browser', target: 'chrome120', format: 'iife', minify: true, charset: 'utf8',
   entryPoints: {
-    background: 'extension/standalone/background.ts', workspace: 'extension/standalone/workspace.ts',
+    background: 'extension/standalone/background.ts', batch: 'extension/standalone/batch.ts', workspace: 'extension/standalone/workspace.ts',
     'app-sandbox': 'extension/app-catalog/sandbox-page.ts',
   },
   define: {
