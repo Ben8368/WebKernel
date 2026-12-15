@@ -23,7 +23,7 @@ type Requirements = {
 };
 export type TextControl = 'trim' | 'unique';
 type View = { version: 1; placeholder: string; rows: number };
-export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string; requirements?: Requirements; view?: View; controls?: TextControl[] };
+export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string; wpkSha256?: string; requirements?: Requirements; view?: View; controls?: TextControl[] };
 export type Workspace = { kernelApi: 1; osApi: 1; title: string; apps: string[] };
 export type Catalog = { workspace?: Workspace; sequence: number; digest: string; expires: number; apps: Entry[]; revokedManifestDigests: string[] };
 export type Artifact = { entry: Entry; manifestText: string; source: string };
@@ -83,6 +83,7 @@ function isEntry(entry: any): entry is Entry {
     && typeof entry.title === 'string' && Boolean(entry.title.trim()) && entry.title.length <= 80
     && typeof entry.description === 'string' && entry.description.length <= 240
     && typeof entry.manifestSha256 === 'string' && digestPattern.test(entry.manifestSha256)
+    && (entry.wpkSha256 === undefined || typeof entry.wpkSha256 === 'string' && digestPattern.test(entry.wpkSha256))
     && (entry.requirements === undefined || isRequirements(entry.requirements))
     && (entry.controls === undefined || (entry.view && Array.isArray(entry.controls) && entry.controls.length <= 2
       && new Set(entry.controls).size === entry.controls.length && entry.controls.every(name => name === 'trim' || name === 'unique')))
@@ -193,6 +194,15 @@ export async function fetchArtifact(entry: Entry, hostVersion: string) {
   if (reason) throw new PlatformError('HOST_INCOMPATIBLE', reason);
   const tag = `app-${entry.id}-v${entry.version}`;
   const error = '应用资源下载失败或来源无效。';
+  if (entry.wpkSha256) {
+    const text = await downloadSignedFile(releaseSource.asset(tag,entry.id + '.wpk'),160*1024,false,error);
+    if (await sha256(encoder.encode(text)) !== entry.wpkSha256) throw new Error('WPK 摘要不匹配。');
+    const {schemaVersion,manifestText,source} = JSON.parse(text);
+    if (schemaVersion !== 1 || typeof manifestText !== 'string' || manifestText.length > 8192 || typeof source !== 'string') throw new Error('WPK 格式错误。');
+    const artifact = {entry,manifestText,source};
+    const { capabilities } = await verifyArtifact(artifact,hostVersion);
+    return {artifact,capabilities};
+  }
   const manifestText = await downloadSignedFile(releaseSource.asset(tag, 'app-manifest.json'), 8192, false, error);
   const { file, capabilities, read } = await verifyManifest(entry, manifestText, hostVersion);
   const source = await downloadSignedFile(releaseSource.asset(tag, file.file), file.size, false, error);

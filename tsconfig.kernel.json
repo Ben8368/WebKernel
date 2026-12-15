@@ -1,7 +1,16 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "paths": { "@product/bindings": ["./extension/standalone/bindings"] }
+    "paths": {
+      "@product/bindings": [
+        "./extension/standalone/bindings"
+      ]
+    }
   },
-  "include": ["extension/standalone/**/*.ts", "extension/app-catalog/sandbox-page.ts"]
+  "include": [
+    "extension/boot/**/*.ts",
+    "extension/background-entry.ts",
+    "extension/app-catalog/sandbox-page.ts",
+    "extension/hal/offscreen-page.ts"
+  ]
 }

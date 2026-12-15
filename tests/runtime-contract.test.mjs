@@ -29,6 +29,7 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   const cargo = await readFile(join(core, "Cargo.toml"), "utf8");
   const coreVersion = cargo.match(/^version\s*=\s*"([\d.]+)"/m)[1];
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const fixtureSigner = generateKeyPairSync('rsa',{modulusLength:2048});
   const publicKeyB64 = publicKey.export({ format: "der", type: "spki" }).toString("base64");
   const privateKeyB64 = Buffer.from(privateKey.export({ format: "pem", type: "pkcs8" })).toString("base64");
   const eventPath = join(tmp, "release.json");
@@ -51,16 +52,18 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
     env: {
       ...process.env,
       GITHUB_EVENT_NAME: "release",
-      GITHUB_SHA: '1'.repeat(40), WEBOS_SHA: '2'.repeat(40),
+      GITHUB_SHA: '1'.repeat(40),
       GITHUB_EVENT_PATH: eventPath,
-      BUILD_SIGNING_PRIVATE_KEY_B64: privateKeyB64,
+      BUILD_SIGNING_PRIVATE_KEY_B64: Buffer.from(fixtureSigner.privateKey.export({format:'pem',type:'pkcs8'})).toString('base64'),
       CORE_RUNTIME_PUBLIC_KEY_B64: publicKeyB64,
-      CHROME_EXTENSION_PUBLIC_KEY_B64: publicKeyB64,
+      CHROME_EXTENSION_PUBLIC_KEY_B64: generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({type:'spki',format:'der'}).toString('base64'),
+      SYSTEM_PUBLIC_KEY_B64: generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({type:'spki',format:'der'}).toString('base64'),
+      CORE_APP_PUBLIC_KEY_B64: generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({type:'spki',format:'der'}).toString('base64'),
     },
   });
 
   globalThis.__CORE_RUNTIME_PUBLIC_KEY_B64__ = publicKeyB64;
-  globalThis.__BUILD_SIGNING_PUBLIC_KEY_B64__ = publicKeyB64;
+  globalThis.__BUILD_SIGNING_PUBLIC_KEY_B64__ = fixtureSigner.publicKey.export({type:'spki',format:'der'}).toString('base64');
   const metaUrl = "chrome-extension://fixture/build-meta.json";
   globalThis.chrome = {
     runtime: { getManifest: () => ({ version }), getURL: () => metaUrl },

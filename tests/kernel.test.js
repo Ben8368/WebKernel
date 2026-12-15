@@ -307,17 +307,28 @@ test('可选权限声明与内核登记一致，拒绝未登记和必选权限',
   }
 });
 
-test('租约有上限且异常时释放，离屏文档串行创建并清理', async t => {
+test('租约有上限且异常时释放，剪贴板复用离屏文档且不打断后台任务', async t => {
   assert.throws(() => acquireLease('x', 240001));
   await assert.rejects(withLease('x', async () => { throw Error('中断'); }));
   assert.equal(powerStatus().leases, 0);
   const events = [];
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    locks: { request: async (name, callback) => {
+      assert.equal(name, 'webkernel-offscreen');
+      return callback();
+    } },
+  } });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
   globalThis.chrome = { permissions: { contains: async () => true },
-    runtime: { ContextType: {}, getURL: x => x, getContexts: async () => [], sendMessage: async ({ id, text }) => ({ id, ok: !!text }) },
+    runtime: { ContextType: {}, getURL: x => x, getContexts: async () => events.length ? [{}] : [], sendMessage: async ({ id, text }) => ({ id, ok: !!text }) },
     offscreen: { Reason: {}, createDocument: async () => events.push('create'), closeDocument: async () => events.push('close') } };
   t.after(() => delete globalThis.chrome);
   await Promise.all([assert.rejects(copyDiagnostics('')), copyDiagnostics('ok')]);
-  assert.deepEqual(events, ['create', 'close', 'create', 'close']);
+  assert.deepEqual(events, ['create']);
 });
 
 test('IPC 绑定顶层文档，不接受其他文档重放或未注册方法', async t => {

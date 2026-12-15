@@ -18,10 +18,9 @@ export function getBuildMetadata(): Promise<any> {
 
 export async function getReleaseMetadata(): Promise<any> {
   const meta = await getBuildMetadata();
-  if (meta?.schemaVersion !== 3 || meta.projectName !== projectName
+  if (meta?.schemaVersion !== 4 || meta.projectName !== projectName
     || meta.version !== chrome.runtime.getManifest().version
     || typeof meta.kernelSha !== 'string' || !/^[0-9a-f]{40}$/.test(meta.kernelSha)
-    || typeof meta.webosSha !== 'string' || !/^[0-9a-f]{40}$/.test(meta.webosSha)
     || !/^\d+\.\d+\.\d+$/.test(meta.version || '') || !/^github-release-\d+$/.test(meta.buildId || '')
     || !meta.signature || !meta.releasedAt || !meta.expiresAt) {
     throw new Error('请安装 GitHub Release 提供的签名版本后运行核验任务。');
@@ -41,7 +40,6 @@ export async function getReleaseMetadata(): Promise<any> {
     releasedAt: meta.releasedAt,
     expiresAt: meta.expiresAt,
     kernelSha: meta.kernelSha,
-    webosSha: meta.webosSha,
   };
   let valid = false;
   try {

@@ -16,7 +16,7 @@ let runtimeCache: CoreRuntime | undefined;
 
 export const isRuntimeAssetSource = releaseSource.acceptsAsset;
 
-export async function readLimited(response: Response, limit: number, message: string): Promise<ArrayBuffer> {
+export async function readLimited(response: Response, limit: number, message: string, progress?: (ratio: number) => void): Promise<ArrayBuffer> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > limit) throw new Error(message);
   if (!response.body) throw new Error(message);
@@ -31,6 +31,7 @@ export async function readLimited(response: Response, limit: number, message: st
       await reader.cancel();
       throw new Error(message);
     }
+    if (declared > 0) progress?.(Math.min(1, size / declared));
     chunks.push(value);
   }
   const buffer = new ArrayBuffer(size);

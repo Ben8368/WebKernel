@@ -6,11 +6,6 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
-    inputs:
-      webos_sha:
-        description: 待配对验证的 WebOS 完整提交 SHA
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -19,52 +14,14 @@ jobs:
   runtime-contract:
     runs-on: ubuntu-24.04
     steps:
-      - name: Validate the paired commit
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          PAIRED_SHA: ${{ inputs.webos_sha }}
-        run: '[[ "$PAIRED_SHA" =~ ^[0-9a-f]{40}$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Ben8368/WebOS
-          ref: ${{ inputs.webos_sha || 'refs/heads/main' }}
-          path: core
-          persist-credentials: false
-      - name: Record the tested pair
-        run: |
-          printf 'WebKernel %s\n\nWebOS %s\n' "$(git rev-parse HEAD)" "$(git -C core rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: 1.98.1
-          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.24.0"
-          cache: npm
-      - run: cargo build --locked --release --target wasm32-unknown-unknown
-        working-directory: core
+          package-manager-cache: false
       - run: npm ci
-      - run: npm run compose
-        env:
-          WEBOS_WORKSPACE: core
-      - run: node --import tsx --test tests/runtime-contract.test.mjs
-        env:
-          CORE_WORKSPACE: core
-      - name: Verify application lifecycle and task recovery in Chromium
-        env:
-          CORE_WORKSPACE: core
-          WEBOS_PAIRED_UI: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -euo pipefail
-          playwright_dir="$RUNNER_TEMP/webos-playwright"
-          npm install --prefix "$playwright_dir" --no-save --no-audit --no-fund playwright@1.58.2
-          export PLAYWRIGHT_MODULE="$playwright_dir/node_modules/playwright"
-          node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
-          CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
-          export CHROMIUM_EXECUTABLE
-          CORE_WORKSPACE=core node --test tests/standalone-browser.mjs
-          CORE_WORKSPACE=core node --test tests/app-catalog-browser.mjs
-          CORE_WORKSPACE=core node --test tests/location-app-browser.mjs
+      # 跨仓 Wasm 和 Chromium 测试在私有 WebOS 仓库的 Runtime Contract 工作流执行。
+      - name: Test the Core client contract
+        run: node --import tsx --test tests/core-client.test.js

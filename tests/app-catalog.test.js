@@ -1,3 +1,4 @@
+import { setProfiles, resolveRuntime } from '../extension/app-catalog/runtimes.ts';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
@@ -158,12 +159,18 @@ test('package checks source origin, manifest identity, permissions, and artifact
   let encoded = envelope(manifest);
   let script = source;
   let origin = 'https://release-assets.githubusercontent.com/fixture';
+  let wpk = JSON.stringify({schemaVersion:1,manifestText:encoded,source});
+  const packaged = {...entry,wpkSha256:sha256(wpk)};
   t.mock.method(globalThis, 'fetch', async url => {
-    const response = new Response(url.endsWith('app.js') ? script : encoded);
+    const response = new Response(url.endsWith('.wpk') ? wpk : url.endsWith('app.js') ? script : encoded);
     Object.defineProperty(response, 'url', { value: origin });
     return response;
   });
   assert.deepEqual((await fetchArtifact(entry, '0.1.0')).capabilities, ['sample.read']);
+  assert.equal((await fetchArtifact(packaged,'0.1.0')).artifact.source,source);
+  wpk = JSON.stringify({...JSON.parse(wpk),source:'0'.repeat(source.length)});
+  await assert.rejects(fetchArtifact(packaged,'0.1.0'),/WPK 摘要/);
+  await assert.rejects(fetchArtifact({...packaged,wpkSha256:sha256(wpk)},'0.1.0'),/SHA-256/);
   await assert.rejects(fetchArtifact(entry, '0.0.1'), /更新的 MV3/);
   script = '0'.repeat(source.length);
   await assert.rejects(fetchArtifact(entry, '0.1.0'), /SHA-256/);
@@ -175,6 +182,12 @@ test('package checks source origin, manifest identity, permissions, and artifact
 });
 
 test('signed runtime selects the verified executable and accepts legacy packages', async t => {
+  setProfiles([{ id:'location-check', runtime:'workflow', hostApiVersion:2, entry:'location-check.json', capabilities:['location.check'], dependencies:[], validate(source) {
+    const data = JSON.parse(source);
+    if (data.workflow.recover !== 'collect-reply') throw new Error('流程无效');
+    return data;
+  } }]);
+  t.after(() => setProfiles([]));
   globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
   t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
   const definition = {
@@ -340,4 +353,16 @@ test('签名工作台拒绝未知 API、重复或未列出的入口，手动输�
   assert.ok(call(createSandboxCapabilities(grants, 'a'.repeat(32769))).error);
   session.close();
   assert.ok(call(session).error);
+});
+
+test('省略依赖的签名模块与显式空依赖等价', () => {
+  const profile = {id:'adapter', runtime:'site-adapter', hostApiVersion:1, entry:'site-adapter.json', capabilities:[], validate:JSON.parse};
+  try {
+    setProfiles([profile]);
+    assert.ok(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],[]));
+    assert.equal(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],['other']), undefined);
+    setProfiles([{...profile, dependencies:['other']}]);
+    assert.equal(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],[]), undefined);
+    assert.ok(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],['other']));
+  } finally { setProfiles([]); }
 });

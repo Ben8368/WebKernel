@@ -1,16 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "WebOS",
-  "short_name": "WebOS",
-  "description": "WebOS 工作台",
+  "name": "WebKernel",
+  "short_name": "WebKernel",
+  "description": "WebKernel 系统引导与隔离运行环境",
   "minimum_chrome_version": "120",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
-    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none';"
+    "sandbox": "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'self' blob:; img-src data: blob:; style-src 'unsafe-inline'; worker-src blob:; base-uri 'none'; form-action 'none';"
   },
   "sandbox": {
     "pages": [
-      "app-sandbox.html"
+      "app-sandbox.html",
+      "guest.html"
     ]
   },
   "permissions": [
@@ -34,7 +35,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "打开 WebOS",
+    "default_title": "打开 WebKernel",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

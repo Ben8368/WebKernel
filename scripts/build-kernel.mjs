@@ -1,98 +1,176 @@
-import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { resolve, relative, sep } from 'node:path';
+import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { zipSync } from 'fflate';
+import { formatReleaseTime } from '../extension/lib/release-time.mjs';
+import { releaseProject } from '../extension/lib/release-project.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const out = resolve(root, 'dist/WebKernel');
-const release = process.argv.includes('--release');
-const { version } = JSON.parse(await readFile(resolve(root, 'package.json')));
-if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(version) || version === '0.0.0'
-    || version.split('.').some(n => Number(n) > 65535)) throw new Error('版本无效。');
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const sourceDir = resolve(projectRoot, 'extension');
+const distDir = resolve(projectRoot, 'dist');
+const packageJson = JSON.parse(await readFile(resolve(projectRoot, 'package.json'), 'utf8'));
+const artifactName = packageJson.artifactName;
+const releaseTag = 'v' + packageJson.version;
+const isRelease = process.argv.includes('--release');
+const releaseLengthMs = 30 * 24 * 60 * 60 * 1000;
 
-function publicKey(name, required) {
-  const data = process.env[name];
-  if (!data && !required) return '';
-  if (!data) throw new Error('缺少 ' + name);
-  const key = createPublicKey({ key: Buffer.from(data, 'base64'), format: 'der', type: 'spki' });
-  if (key.asymmetricKeyType !== 'rsa' || key.export({ format: 'der', type: 'spki' }).toString('base64') !== data) {
-    throw new Error('公钥格式无效。');
-  }
-  return data;
+if (typeof artifactName !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
+  throw new Error('package.json artifactName must be a valid build directory name.');
+}
+if (
+  !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version) ||
+  packageJson.version.split('.').some((part) => Number(part) > 65535) ||
+  packageJson.version === '0.0.0'
+) {
+  throw new Error('package.json version must be a Chrome-compatible MAJOR.MINOR.PATCH.');
 }
 
-const active = publicKey('CORE_APP_PUBLIC_KEY_B64', release);
-const rotation = publicKey('CORE_APP_ROTATION_PUBLIC_KEY_B64', false);
-const identity = publicKey('KERNEL_EXTENSION_PUBLIC_KEY_B64', release);
-const keys = [active, rotation, identity].filter(Boolean);
-if (keys.length !== new Set(keys).size || rotation && !active) throw new Error('独立宿主与应用签名密钥必须分离。');
-let published;
-if (release) {
-  if (process.env.GITHUB_EVENT_NAME !== 'release' || !/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? '')) {
-    throw new Error('需要正式发布事件。');
-  }
-  const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH));
-  const item = event.release;
-  published = Date.parse(item?.published_at);
-  if (event.action !== 'published' || item?.draft !== false || item.prerelease !== false
-    || item.tag_name !== 'kernel-v' + version || !Number.isSafeInteger(item.id) || item.id < 1
-    || !Number.isFinite(published) || published > Date.now()) throw new Error('独立宿主发布事件无效。');
-  if (!process.env.CHROME_EXTENSION_PUBLIC_KEY_B64 || identity === process.env.CHROME_EXTENSION_PUBLIC_KEY_B64) throw new Error('独立宿主不能覆盖 WebOS 的扩展 ID。');
-}
-
-const base = JSON.parse(await readFile(resolve(root, 'extension/manifest.json')));
-const manifest = {
-  manifest_version: 3, name: 'WebKernel', version, minimum_chrome_version: base.minimum_chrome_version,
-  description: '签名应用的独立运行环境', ...(identity && { key: identity }),
-  background: base.background, icons: base.icons, action: { default_title: '打开 WebKernel', default_icon: base.icons },
-  sandbox: base.sandbox, content_security_policy: {
-    ...base.content_security_policy, extension_pages: "script-src 'self'; object-src 'none';",
-  },
-  permissions: ['offscreen', 'alarms', 'storage', 'system.cpu', 'system.memory'], host_permissions: base.host_permissions,
+const meta = {
+  schemaVersion: 4,
+  projectName: releaseProject(false),
+  version: packageJson.version,
+  buildId: '',
+  releasedAt: '',
+  expiresAt: '',
+  signature: '',
 };
 
-await rm(out, { recursive: true, force: true });
-await mkdir(out, { recursive: true });
-await cp(resolve(root, 'extension/icons'), resolve(out, 'icons'), { recursive: true });
-for (const path of ['standalone/batch.html', 'standalone/workspace.html', 'standalone/workspace.css', 'app-catalog/app-sandbox.html']) {
-  await cp(resolve(root, 'extension', path), resolve(out, path.split('/').at(-1)));
+const manifest = JSON.parse(await readFile(resolve(sourceDir, 'manifest.json'), 'utf8'));
+manifest.version = packageJson.version;
+function readKey(name, required = false) {
+  const value = process.env[name];
+  if (!value && !required) return '';
+  if (!value) throw new Error('缺少 ' + name);
+  const key = createPublicKey({ key: Buffer.from(value, 'base64'), format: 'der', type: 'spki' });
+  if (
+    key.asymmetricKeyType !== 'rsa' ||
+    key.asymmetricKeyDetails.modulusLength < 2048 ||
+    key.export({ type: 'spki', format: 'der' }).toString('base64') !== value
+  )
+    throw new Error('公钥格式无效 ' + name);
+  return value;
 }
+const identity = readKey('CHROME_EXTENSION_PUBLIC_KEY_B64', isRelease);
+if (identity) manifest.key = identity;
+const keys = {
+  SYSTEM: readKey('SYSTEM_PUBLIC_KEY_B64', isRelease),
+  CORE_APP: readKey('CORE_APP_PUBLIC_KEY_B64', isRelease),
+  CORE_APP_ROTATION: readKey('CORE_APP_ROTATION_PUBLIC_KEY_B64'),
+  CORE_RUNTIME: isRelease ? readKey('CORE_RUNTIME_PUBLIC_KEY_B64', true) : '',
+  CORE_RUNTIME_ROTATION: isRelease ? readKey('CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64') : '',
+  BUILD_SIGNING: '',
+};
+if (isRelease) {
+  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, BUILD_SIGNING_PRIVATE_KEY_B64 } = process.env;
+  if (GITHUB_EVENT_NAME !== 'release' || !GITHUB_EVENT_PATH) {
+    throw new Error('Release packaging requires the GitHub release.published event.');
+  }
+  const event = JSON.parse(await readFile(GITHUB_EVENT_PATH, 'utf8'));
+  const release = event.release;
+  const releasedAt = Date.parse(release?.published_at);
+  if (
+    event.action !== 'published' ||
+    release?.draft !== false ||
+    release.prerelease !== false ||
+    release.tag_name !== releaseTag ||
+    !Number.isSafeInteger(release.id) ||
+    release.id < 1 ||
+    !Number.isFinite(releasedAt)
+  ) {
+    throw new Error(`A published stable GitHub Release tagged ${releaseTag} is required.`);
+  }
+  const expiresAt = releasedAt + releaseLengthMs;
+  const now = Date.now();
+  if (releasedAt > now || now >= expiresAt) throw new Error('GitHub Release is outside its 30-day lease.');
+
+  if (!/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? '')) throw new Error('需要完整的 GITHUB_SHA。');
+  meta.buildId = 'github-release-' + release.id;
+  meta.kernelSha = process.env.GITHUB_SHA;
+  meta.releasedAt = new Date(releasedAt).toISOString();
+  meta.expiresAt = new Date(expiresAt).toISOString();
+  const privateKey = createPrivateKey(Buffer.from(BUILD_SIGNING_PRIVATE_KEY_B64, 'base64'));
+  if (privateKey.asymmetricKeyType !== 'rsa' || privateKey.asymmetricKeyDetails.modulusLength < 2048)
+    throw new Error('发布签名密钥无效。');
+  keys.BUILD_SIGNING = createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString('base64');
+  const { signature, ...fields } = meta;
+  meta.signature = sign('RSA-SHA256', Buffer.from(JSON.stringify(fields)), privateKey).toString('base64');
+}
+const peers = [identity, ...Object.values(keys), readKey('CORE_DRIVER_PUBLIC_KEY_B64')].filter(Boolean);
+if (new Set(peers).size !== peers.length || (keys.CORE_APP_ROTATION && !keys.CORE_APP))
+  throw new Error('签名密钥和扩展身份必须相互独立。');
+
+const outputDir = resolve(distDir, artifactName);
+await rm(outputDir, { recursive: true, force: true });
+await mkdir(outputDir, { recursive: true });
+await cp(resolve(sourceDir, 'icons'), resolve(outputDir, 'icons'), { recursive: true });
+for (const path of [
+  'boot/workspace.html',
+  'boot/workspace.css',
+  'boot/guest.html',
+  'hal/offscreen.html',
+  'app-catalog/app-sandbox.html',
+]) {
+  await cp(resolve(sourceDir, path), resolve(outputDir, path.split('/').at(-1)));
+}
+const workspaceHtml = resolve(outputDir, 'workspace.html');
+await writeFile(workspaceHtml, (await readFile(workspaceHtml, 'utf8')).replace('__WEBKERNEL_VERSION__', packageJson.version));
 const { metafile } = await build({
-  absWorkingDir: root, outdir: out, tsconfig: 'tsconfig.kernel.json', bundle: true, metafile: true,
-  platform: 'browser', target: 'chrome120', format: 'iife', minify: true, charset: 'utf8',
+  absWorkingDir: projectRoot,
+  outdir: outputDir,
+  bundle: true,
+  minify: true,
+  metafile: true,
+  target: 'chrome120',
+  platform: 'browser',
+  format: 'iife',
+  charset: 'utf8',
+  tsconfig: 'tsconfig.kernel.json',
   entryPoints: {
-    background: 'extension/standalone/background.ts', batch: 'extension/standalone/batch.ts', workspace: 'extension/standalone/workspace.ts',
+    background: 'extension/background-entry.ts',
+    workspace: 'extension/boot/workspace.ts',
+    guest: 'extension/boot/guest.ts',
+    offscreen: 'extension/hal/offscreen-page.ts',
     'app-sandbox': 'extension/app-catalog/sandbox-page.ts',
   },
-  define: {
-    __STANDALONE__: 'true',
-    __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(active),
-    __CORE_APP_ROTATION_PUBLIC_KEY_B64__: JSON.stringify(rotation),
-  },
+  define: Object.fromEntries(
+    Object.entries(keys).map(([name, value]) => ['__' + name + '_PUBLIC_KEY_B64__', JSON.stringify(value)]),
+  ),
 });
-if (Object.keys(metafile.inputs).some(path => !path.startsWith('extension/'))) throw new Error('独立宿主包含外部源码。');
-await writeFile(resolve(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log('已构建独立宿主 WebKernel ' + version);
+if (Object.keys(metafile.inputs).some((path) => !path.startsWith('extension/') || path.includes('standalone/'))) {
+  throw new Error('内核包含未许可的组装输入。');
+}
+await writeFile(resolve(outputDir, 'build-meta.json'), JSON.stringify(meta, null, 2) + '\n');
+await writeFile(resolve(outputDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+console.log('已构建 WebKernel', packageJson.version, relative(projectRoot, outputDir));
+if (isRelease) {
+  console.log('发布时间 ' + formatReleaseTime(meta.releasedAt));
+  console.log('授权到期 ' + formatReleaseTime(meta.expiresAt));
+}
 
-if (release) {
-  const privateKey = createPrivateKey(Buffer.from(process.env.BUILD_SIGNING_PRIVATE_KEY_B64, 'base64'));
-  const signer = createPublicKey(privateKey);
-  if (privateKey.asymmetricKeyType !== 'rsa' || keys.includes(signer.export({ format: 'der', type: 'spki' }).toString('base64'))) {
-    throw new Error('发布签名密钥必须独立。');
-  }
-  await cp(resolve(root, 'LICENSE'), resolve(out, 'LICENSE'));
-  await writeFile(resolve(out, 'build.json'), JSON.stringify({ version, kernelApi: 1, kernelSha: process.env.GITHUB_SHA }));
-  const files = {};
-  for (const path of (await readdir(out, { recursive: true, withFileTypes: true }))
-    .filter(item => item.isFile()).map(item => resolve(item.parentPath, item.name)).sort()) {
-    files['WebKernel/' + relative(out, path).split(sep).join('/')] = await readFile(path);
-  }
-  const zip = zipSync(files, { mtime: new Date(published) });
-  const signature = sign('RSA-SHA256', zip, privateKey);
-  if (!verify('RSA-SHA256', zip, signer, signature)) throw new Error('发布资产签名校验失败。');
-  const file = resolve(root, 'dist/WebKernel-v' + version + '.zip');
-  await writeFile(file, zip);
-  await writeFile(file + '.sig', signature);
+if (!isRelease) {
+  // 预览只打包引导面板，不依赖扩展接口，也不会发起安装请求。
+  const preview = await build({
+    stdin: {
+      contents: "import { initial,demo } from './presentation'; initial(); demo();",
+      resolveDir: resolve(sourceDir, 'boot'),
+    },
+    write: false,
+    bundle: true,
+    minify: true,
+    charset: 'utf8',
+    format: 'iife',
+    platform: 'browser',
+  });
+  const html = await readFile(resolve(outputDir, 'workspace.html'), 'utf8');
+  const css = await readFile(resolve(outputDir, 'workspace.css'), 'utf8');
+  await writeFile(
+    resolve(distDir, 'BootDemo.html'),
+    html
+      .replace('<link rel="stylesheet" href="workspace.css">', () => '<style>' + css + '</style>')
+      .replace(
+        '<script src="workspace.js"></script>',
+        () => '<script>' + preview.outputFiles[0].text + '</script>',
+      ),
+  );
 }
