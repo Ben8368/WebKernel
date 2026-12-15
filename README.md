@@ -30,6 +30,8 @@ npm run build
 
 跨仓验证另行使用 `npm run test:paired`，只为测试生成 `.product`。在 WebOS 先构建 Wasm，随后在本仓运行 `node --import tsx --test tests/runtime-contract.test.mjs`。使用 Playwright 的 Chromium 验收命令为 `node --test tests/boot-browser.mjs`，环境变量 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 可指定本地安装。测试使用临时密钥和合成页面。非同级目录分别设置 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE`。
 
+WebKernel 的 Runtime Contract 检查验证内核侧 Core 客户端。需要 GitHub Actions 验证完整配对时，在 WebOS 的 Runtime Contract 工作流选择 WebOS 分支，并将 WebKernel 完整提交 SHA 填入 `webkernel_sha`。WebOS PR 已链接对应 WebKernel PR 时会自动验证配对。
+
 ## 发布
 
 在 `release` 环境保存 RSA 私钥 Secret `BUILD_SIGNING_PRIVATE_KEY_B64`，使用 PEM 的 Base64。公钥使用 RSA SPKI DER 的 Base64，各用途独立，最少 2048 位。
