@@ -44,7 +44,16 @@ export async function capabilityMatrix(browser: typeof chrome = chrome) {
     const permission = row.permission;
     const declaration = !permission ? 'none' : manifest.permissions?.includes(permission) ? 'required'
       : manifest.optional_permissions?.some(value => value === permission) ? 'optional' : 'absent';
+    const present = typeof probe(browser) === 'function';
+    const authorized = !permission || (declaration !== 'absent' && granted.has(permission));
+    const availability = row.status === 'planned'
+      ? permission === 'debugger' || permission === 'nativeMessaging' ? '默认禁用' : '未实现'
+      : declaration === 'absent' ? '当前构建未声明'
+      : !authorized ? '待授权'
+      : !present ? '接口缺失'
+      : row.siteAccess ? '按目标站点检查'
+      : row.api === 'clipboard.writeText' ? '需安全上下文' : '可用';
     return { ...row, platform: os, minimumChrome: manifest.minimum_chrome_version, declaration,
-      present: typeof probe(browser) === 'function', granted: !permission || (declaration !== 'absent' && granted.has(permission)) };
+      present, granted: authorized, availability };
   });
 }

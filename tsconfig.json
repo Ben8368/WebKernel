@@ -11,6 +11,10 @@
       "@webos/*": [
         "./.product/packages/*"
       ],
+      "@product/workflow-ui": [
+        "./.product/generated/workflow-ui",
+        "./extension/workflow-ui.d.ts"
+      ],
       "@product/*": [
         "./.product/generated/*"
       ],

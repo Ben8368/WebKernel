@@ -1,5 +1,6 @@
 import { requireAppGrants, type Capability } from '../kernel/capabilities';
 import { PlatformError } from '../kernel/errors';
+import { workflowHost } from '../lib/host-profile';
 import { canBatch, type TextCheckpoint } from '../kernel/text-workflow';
 import { fetchArtifact, fetchCatalog, incompatibility, verifyArtifact, type Artifact, type Catalog, type Entry } from './protocol';
 
@@ -156,7 +157,13 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
       throw new PlatformError('APP_UNAVAILABLE', '应用已停用、卸载或撤销。');
     }
     const current = catalog.apps.find(entry => entry.id === id && entry.manifestSha256 === artifact.entry.manifestSha256);
-    if (standalone && (!catalog.workspace?.apps.includes(id) || !current)) {
+    // 仅受信后台的只读恢复会传入已固定的签名包，仍需当前入口、授权及撤销检查。
+    const runtime = pinned?.entry.requirements?.runtime;
+    const recovery = workflowHost && (runtime === 'workflow' || runtime === 'site-adapter')
+      && catalog.apps.some(entry => entry.id === id && entry.requirements?.runtime === runtime
+        && !incompatibility(entry, hostVersion()));
+    if (standalone && (!catalog.workspace?.apps.includes(id) || !current && !recovery
+      || state.revoked.includes(installed.entry.manifestSha256))) {
       throw new PlatformError('APP_UNAVAILABLE', '工作台入口已更新，请刷新目录。');
     }
     const verified = await verifyArtifact(current ? { ...artifact, entry: current } : artifact, hostVersion());

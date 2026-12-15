@@ -102,23 +102,24 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   } else if (await unavailableCoreVersion.count()) {
     assert.equal(await unavailableCoreVersion.textContent(), 'v—');
   }
-  const controls = page.locator('.kernel-controls');
-  await controls.locator('summary').click();
-  await controls.getByText(/任务租约/).waitFor();
-  const controlSummary = await controls.locator('summary').textContent();
-  const allSitesPermission = controls.getByLabel('所有网站');
+  const oldControls = page.locator('#runtime-status-panel .kernel-controls');
+  const legacy = await oldControls.count() > 0;
   if (requirePairedWebOsUi) {
-    assert.equal(controlSummary, '内核状态');
-    assert.equal(await controls.getByRole('checkbox').count(), 0);
-  } else if (await allSitesPermission.count()) {
-    assert.equal(await allSitesPermission.isChecked(), false);
-  } else {
-    assert.equal(controlSummary, '内核状态');
+    assert.equal(legacy, false);
+    assert.equal(await page.locator('#runtime-status-panel').getByText('内核状态').count(), 0);
   }
-  await controls.getByLabel('调度策略').selectOption('eco');
-  await page.waitForFunction(async () => (await chrome.storage.local.get('kernelPower')).kernelPower === 'eco');
-  await controls.getByLabel('调度策略').selectOption('balanced');
-  await controls.locator('summary').click();
+  async function checkPolicy(controls) {
+    await controls.getByText(/任务租约/).waitFor();
+    await controls.getByLabel('调度策略').selectOption('eco');
+    await page.waitForFunction(async () => (await chrome.storage.local.get('kernelPower')).kernelPower === 'eco');
+    await controls.getByLabel('调度策略').selectOption('balanced');
+    await page.waitForFunction(async () => (await chrome.storage.local.get('kernelPower')).kernelPower === 'balanced');
+  }
+  if (legacy) {
+    await oldControls.locator('summary').click();
+    await checkPolicy(oldControls);
+    await oldControls.locator('summary').click();
+  }
   assert.deepEqual(await desktop.getByRole('button').allTextContents(), ['应用中心']);
   for (const height of [420, 560]) {
     await page.setViewportSize({ width: 1000, height });
@@ -149,12 +150,19 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const settings = page.getByRole('region', { name: '系统设置', exact: true });
     const tabs = settings.locator('.system-settings-nav-item');
     await tabs.first().waitFor();
-    assert.equal(await tabs.count(), 14);
+    assert.equal(await tabs.count(), legacy ? 14 : 15);
     for (const tab of await tabs.all()) {
       await tab.click();
       assert.equal(await settings.locator('h1').innerText(), await tab.innerText());
     }
-    await settings.getByText('更新和还原', { exact: true }).click();
+    if (!legacy) {
+      await settings.getByRole('button', { name: '内核状态' }).click();
+      const controls = settings.locator('.system-settings-kernel');
+      await checkPolicy(controls);
+      assert.equal(await controls.getByRole('checkbox').count(), 0);
+      await controls.getByRole('button', { name: '复制诊断' }).waitFor();
+    }
+    await settings.getByRole('button', { name: '更新和还原' }).click();
     await settings.getByText(extensionVersion, { exact: true }).waitFor();
     await settings.locator('button').filter({ hasText: '安全性' }).click();
     const corner = await settings.locator('.mt-resize-se').boundingBox();
@@ -404,10 +412,11 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       if (requirePairedWebOsUi && initialEntry.requirements && id === 'fetcher') {
         await button('最小化' + title).click();
         await button('最小化应用中心').click();
-        await controls.locator('summary').click();
+        await gear.press('Enter');
+        await button('内核状态').click();
         await button('刷新实例').click();
-        await page.locator('.kernel-instance').filter({ hasText: '窗口 · ' + title + ' · 已挂起' }).waitFor();
-        await controls.locator('summary').click();
+        await page.locator('.kernel-instance').filter({ hasText: '窗口 · ' + title }).getByText('已挂起').waitFor();
+        await page.keyboard.press('Alt+Shift+w');
         await button('切换到应用中心').click();
         await button('切换到' + title).click();
         await window.getByText(content, { exact: true }).waitFor();

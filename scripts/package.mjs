@@ -5,7 +5,8 @@ import { zipSync } from "fflate";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
-const { artifactName } = packageJson;
+const workflows = process.argv.includes("--workflows");
+const artifactName = workflows ? "WebKernelWorkflows" : packageJson.artifactName;
 if (typeof artifactName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(artifactName)) {
   throw new Error("package.json artifactName must be a valid build directory name.");
 }
@@ -13,6 +14,7 @@ const outputDir = resolve(projectRoot, "dist", artifactName);
 const zipPath = resolve(projectRoot, "dist", `${artifactName}-v${packageJson.version}.zip`);
 const meta = JSON.parse(await readFile(resolve(outputDir, "build-meta.json"), "utf8"));
 if (meta.schemaVersion !== 3 || meta.version !== packageJson.version || !meta.signature
+  || meta.projectName !== (workflows ? "webkernel-workflows" : "oai-ads-workflow")
   || !(Date.parse(meta.expiresAt) > Date.now())) {
   throw new Error("A signed, unexpired release build is required before packaging.");
 }

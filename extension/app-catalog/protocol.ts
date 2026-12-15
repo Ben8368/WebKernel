@@ -3,6 +3,7 @@ import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-
 import { releaseSource } from '../lib/release-source';
 import { PlatformError } from '../kernel/errors';
 import { resolveRuntime, supportsRuntime } from './runtimes';
+import { workflowHost } from '../lib/host-profile';
 
 declare const __CORE_APP_PUBLIC_KEY_B64__: string;
 declare const __CORE_APP_ROTATION_PUBLIC_KEY_B64__: string | undefined;
@@ -64,7 +65,8 @@ export function incompatibility(entry: Entry, version: string, target: Host = ho
   const req = entry.requirements;
   if (req === undefined) return; // 旧目录仍在下载清单后完整验证。
   if (!isRequirements(req)) return '应用兼容性声明无效。';
-  if (!req.hosts.includes(target) || target === 'standalone' && req.runtime !== 'javascript') {
+  const supportedWorkflow = workflowHost && ['workflow', 'site-adapter'].includes(req.runtime);
+  if (!req.hosts.includes(target) || target === 'standalone' && req.runtime !== 'javascript' && !supportedWorkflow) {
     return target === 'standalone' ? '此应用需要完整版工作台。' : '此应用需要独立宿主。';
   }
   if (compareVersions(version, req.minimumHostVersion) < 0) return `需要宿主 v${req.minimumHostVersion} 或更高版本，当前为 v${version}。`;
@@ -120,6 +122,17 @@ export async function verifyCatalog(text: string, now = Date.now()): Promise<Cat
       || workspace.apps.some(id => !ids.has(id))) {
       throw new PlatformError('HOST_INCOMPATIBLE', '工作台入口或 API 版本无效。');
     }
+    // 旧宿主只消费 apps。工作流入口必须由相同目录签名，并具备本地绑定。
+    if (workflowHost && workspace.workflows !== undefined) {
+      const group = workspace.workflows;
+      if (!Array.isArray(group) || group.length > ids.size || new Set(group).size !== group.length
+        || group.some(id => workspace.apps.includes(id) || !visible.some(entry => entry.id === id
+          && entry.requirements?.hosts.includes('standalone')
+          && ['workflow', 'site-adapter'].includes(entry.requirements.runtime)))) {
+        throw new PlatformError('HOST_INCOMPATIBLE', '工作流入口无效。');
+      }
+      workspace.apps = [...workspace.apps, ...group];
+    }
   }
   return { sequence, digest, expires, apps: visible, revokedManifestDigests, ...(workspace && { workspace }) };
 }
@@ -140,6 +153,10 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
   const { document } = await signedBody(manifestText, 'app-package');
   const { entry: file, capabilities, minimumHostVersion, dependencies } = document;
   const req = entry.requirements;
+  if (host === 'standalone' && document.runtime !== 'javascript' && (document.runtime !== undefined || document.hostApiVersion !== 1)
+    && (!workflowHost || !req || !['workflow', 'site-adapter'].includes(req.runtime))) {
+    throw new PlatformError('HOST_INCOMPATIBLE', '缺少受信工作流声明。');
+  }
   if (req && (req.minimumHostVersion !== minimumHostVersion || req.runtime !== document.runtime
     || req.hostApiVersion !== document.hostApiVersion || JSON.stringify(req.capabilities) !== JSON.stringify(capabilities))) {
     throw new PlatformError('ARTIFACT_INVALID', '目录兼容性声明与签名清单不符。');
