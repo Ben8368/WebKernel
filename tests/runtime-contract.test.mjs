@@ -7,6 +7,17 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { assertCoreReady } from "../extension/lib/core-client";
 import { getCorePrompt, parseCoreReply } from "../.product/apps/location-check/src/core";
+import { generateTypes } from "../scripts/syscall-types.mjs";
+
+test("SDK 3 类型与内核调用表一致，旧用户态无 SDK 3 时保留兼容", async () => {
+  const sdk = resolve(process.env.CORE_WORKSPACE || "../WebOS", "sdk");
+  const source = await readFile(join(sdk, "syscall.js"), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (source === undefined) return;
+  assert.match(source, /version: 1, input/);
+  assert.equal((await readFile(join(sdk, "syscall.d.ts"), "utf8")).replaceAll("\r\n", "\n"), generateTypes());
+});
 
 test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
   const core = resolve(process.env.CORE_WORKSPACE || "../WebOS");

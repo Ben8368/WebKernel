@@ -44,6 +44,9 @@
       "@kernel/tasks": [
         "./extension/kernel/task-runtime"
       ],
+      "@kernel/instances": [
+        "./extension/kernel/instances"
+      ],
       "@kernel/persistence": [
         "./extension/kernel/task-storage"
       ],

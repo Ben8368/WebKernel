@@ -1,13 +1,16 @@
 import { registerWatchdog, scheduleWatchdog, withLease } from './power';
+import { tasks } from './instances';
 export type TaskStore<State> = { load(): Promise<State>; save(state: State): Promise<void> };
 
 export function createTaskRuntime<State>(
   store: TaskStore<State>,
   process: (signal: AbortSignal, progress: () => void) => Promise<void>,
   onError: (error: unknown) => void,
+  appId: string = crypto.randomUUID(),
 ) {
   let lane = Promise.resolve<unknown>(undefined);
-  let worker: { abort: AbortController; done: Promise<void> } | undefined;
+  let worker: { instance: ReturnType<typeof tasks.start>; done: Promise<void> } | undefined;
+  let resumePending = false;
 
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = lane.then(operation);
@@ -26,18 +29,31 @@ export function createTaskRuntime<State>(
 
   function kick() {
     if (worker) return worker.done;
-    const abort = new AbortController();
-    const done = Promise.resolve().then(() => withLease('task', progress => process(abort.signal, progress))).catch(error => {
-      if (!abort.signal.aborted) onError(error);
-    }).finally(() => { worker = undefined; });
-    worker = { abort, done };
+    const instance = tasks.start(appId);
+    const done = Promise.resolve().then(() => {
+      instance.signal.throwIfAborted();
+      return withLease('task', progress => process(instance.signal, progress));
+    }).catch(error => {
+      if (!instance.signal.aborted) {
+        instance.finish('failed');
+        onError(error);
+      }
+    }).finally(() => {
+      instance.finish('completed');
+      worker = undefined;
+      if (resumePending) {
+        resumePending = false;
+        void kick();
+      }
+    });
+    worker = { instance, done };
     return done;
   }
 
   return {
     serialize, update, kick,
-    pause: (reason: Error) => worker?.abort.abort(reason),
-    resume: () => { if (worker) void worker.done.then(kick); else void kick(); },
+    pause(reason: Error) { resumePending = false; worker?.instance.stop(reason); },
+    resume() { if (worker) resumePending = true; else void kick(); },
   };
 }
 

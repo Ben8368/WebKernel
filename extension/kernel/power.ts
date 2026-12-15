@@ -1,3 +1,5 @@
+import { instanceSnapshot } from './instances';
+
 export type Policy = 'eco' | 'balanced' | 'performance';
 export const bootId = crypto.randomUUID();
 const startedAt = Date.now();
@@ -41,7 +43,7 @@ export async function withLease<T>(task: string, work: (progress: () => void) =>
 
 export function powerStatus() {
   sweep();
-  return { bootId, startedAt, policy, leases: leases.size, watchdogs: scheduled.size };
+  return { bootId, startedAt, policy, leases: leases.size, watchdogs: scheduled.size, instances: instanceSnapshot() };
 }
 
 let lane = Promise.resolve();

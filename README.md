@@ -4,7 +4,17 @@ WebOS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗�
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
-## 架构
+## 独立宿主
+
+只检出本仓库即可运行 `npm ci`、`npm run test:kernel` 和 `npm run build:kernel`。加载 `dist/WebKernel`，从扩展图标打开运行环境。开发构建若未配置 `CORE_APP_PUBLIC_KEY_B64`，只提供本地管理与诊断。宿主不需要 WebOS 源码或组装缓存，运行时只接受带有兼容 `workspace` 字段的签名目录。未提供签名工作台时，仍可停用、卸载和导出本地应用数据。
+
+独立发行使用与 package.json 对应的稳定标签 `kernel-v<版本>`，由 release.yml 单独构建 `WebKernel-v<版本>.zip` 及二进制 `.zip.sig`。配置独立的 RSA 公钥变量 `KERNEL_EXTENSION_PUBLIC_KEY_B64`，不得复用完整工作台的扩展 ID。沿用应用验签变量和 release 环境的 ZIP 签名密钥。使用可信渠道取得的发布签名公钥运行 `openssl dgst -sha256 -verify build-public.pem -signature WebKernel-v<版本>.zip.sig WebKernel-v<版本>.zip`。发布时不要将独立宿主设为完整工作台的最新版本。独立宿主不登记 Core 租期，不加载产品驱动，没有网页脚本注入权限。
+
+独立工作台只接收沙箱应用。签名目录的 `workspace` 声明 Kernel API 1、OS API 1、名称和应用 ID 列表。0.2.5 开发版会在下载前检查目录条目的 `requirements`，下载后核对签名包清单。旧目录没有该字段时仍检查包清单。独立宿主不提供 `downloads.active`、`system.idle` 和 `system.displays`。目录更新会使旧运行会话失效。
+
+仅声明并获准使用 `input.text` 的应用可以分组运行。用空行分隔最多 16 组文本，总长最多 32,768 个 UTF-16 代码单元。每组运行前重新核验目录与授权，成功后保存进度和结果。关闭页面会停止运行。重新打开后输入相同的分组文本即可继续。宿主只保存输入摘要，不另存原文，应用返回的结果可能含原文。可离线导出或清除分组记录，更新应用版本或卸载应用会移除记录。
+
+## 完整 WebOS 兼容构建
 
 本仓库提供 MV3 宿主、权限、IPC、任务调度、包验证和运行时。React 工作台及所有业务实现在 WebOS。点击扩展图标打开或聚焦工作台，右侧面板通过 SDK 查看系统资源、内核调度和扩展更新。见[内核说明](extension/README.md)。
 
@@ -14,17 +24,9 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 安装
 
-1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases/latest)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
+1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 3. 固定「WebOS」，点击扩展图标打开独立工作台。
-
-### 原地升级 WebOS、AutoOAI 或 WebVPS
-
-展开工作台右侧运行状态面板，可查看仍在授权窗口内的已登记新版本，并打开对应的 GitHub Release。下载 ZIP 后按以下步骤升级。
-
-1. 将签名 ZIP 解压到临时目录，确认新版的 `manifest.json` 位于其中的 `WebOS/` 内。
-2. 在 `chrome://extensions/` 打开现有扩展的「详细信息」，确认当初加载的目录。保留该目录原有的路径和名称（旧版通常为 `AutoOAI/`），用新版 `WebOS/` **里面的文件和子目录**替换该目录的内容。确认新版 `manifest.json` 直接位于原目录下。
-3. 在原扩展卡片点击「重新加载」，确认名称为 WebOS，版本与 ZIP 一致。原地重新加载会保留扩展 ID、浏览器本机任务记录和应用安装状态。操作期间请保留扩展卡片，卸载扩展会清除相应的浏览器存储。
 
 ## 使用
 
@@ -59,7 +61,7 @@ Wasm Core 的发布与运行配置见 WebOS 仓库 README。`build-meta.json` �
 
 地点核验把最近 100 条任务状态变更与检查点一同保存。工作台的后台 `read` 响应通过 `queue.events` 返回任务 ID、时间、状态、阶段和稳定错误码。日志条目仅记录诊断字段。
 
-配置、应用目录、驱动和运行时资产的下载地址由 `extension/lib/release-source.ts` 定义。替换分发服务时，需要同步调整浏览器的主机权限、下载来源校验和历史运行清单的兼容范围。签名、摘要、版本和撤销校验仍由各自协议负责。
+构建时从 `extension/release-source.json` 读取应用仓库、索引分支和扩展仓库。`extension/lib/release-source.ts` 校验路径并生成下载地址。替换分发服务时，需要同步调整浏览器的主机权限、下载来源校验和历史运行清单的兼容范围。签名、摘要、版本和撤销校验仍由各自协议负责。
 
 ## 许可证
 
@@ -85,6 +87,6 @@ npm run compose
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 
-应用中心的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。测试独立检出的 WebOS 版本时，先在该工作区构建 Wasm，再将 `CORE_WORKSPACE` 指向该目录，例如 `..\WebOS`。
+应用中心和独立工作台的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs tests/standalone-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。测试独立检出的 WebOS 版本时，先在该工作区构建 Wasm，再将 `CORE_WORKSPACE` 和 `WEBOS_WORKSPACE` 指向该目录，重新执行 `npm run compose`。
 
 地点核验后台兼容性的 Chromium 回归使用相同环境和上述 Wasm 构建产物。在 WebKernel 根目录运行 `node --test tests/location-app-browser.mjs`，验证 AutoOAI 安装后的桌面入口、独立更新、浏览器重启后按旧包恢复及合成站点中的发送次数。

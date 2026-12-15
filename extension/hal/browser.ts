@@ -1,3 +1,4 @@
+export { capabilityMatrix } from './matrix';
 export type StorageChange = chrome.storage.StorageChange;
 export type CpuInfo = chrome.system.cpu.CpuInfo;
 export const localStorageArea = {

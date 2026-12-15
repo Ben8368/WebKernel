@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
-import { appStorageKey, assertCatalogAdvance, authorizeLaunch, installApp, refreshCatalog } from '../extension/app-catalog/manager.ts';
+import { appDirectory, appStorageKey, assertCatalogAdvance, authorizeLaunch, installApp, refreshCatalog, saveBatch } from '../extension/app-catalog/manager.ts';
 import { createSandboxMessageReader } from '../extension/app-catalog/sandbox-messages.ts';
-import { fetchArtifact, verifyArtifact, verifyCatalog } from '../extension/app-catalog/protocol.ts';
+import { fetchArtifact, incompatibility, verifyArtifact, verifyCatalog } from '../extension/app-catalog/protocol.ts';
 import { createSandboxCapabilities } from '../extension/kernel/capabilities.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -14,6 +14,84 @@ function envelope(document, signer = privateKey) {
   const bytes = Buffer.from(JSON.stringify(document));
   return JSON.stringify({ keyId: 'core-app-v1', body: bytes.toString('base64'), signature: sign('RSA-SHA256', bytes, signer).toString('base64') });
 }
+
+test('安装前识别宿主类型、版本与能力，签名目录不能替代包清单', async t => {
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
+  const source = 'void 0';
+  const fields = { minimumHostVersion: '0.2.5', runtime: 'javascript', hostApiVersion: 3, capabilities: ['input.text'] };
+  const requirements = { ...fields, hosts: ['standalone', 'full'] };
+  const manifest = { type: 'app-package', schemaVersion: 1, id: 'demo', version: '1.0.0', ...fields,
+    entry: { file: 'app.js', size: source.length, sha256: sha256(source) } };
+  const manifestText = envelope(manifest);
+  const entry = { id: 'demo', title: '示例', description: '', version: '1.0.0', manifestSha256: sha256(manifestText), requirements };
+  const change = patch => ({ ...entry, requirements: { ...requirements, ...patch } });
+  assert.equal(incompatibility(entry, '0.2.10'), undefined);
+  assert.match(incompatibility(change({ hosts: ['full'] }), '0.2.5', 'standalone'), /完整版/);
+  assert.match(incompatibility(change({ capabilities: ['downloads.active'] }), '0.2.5', 'standalone'), /downloads.active/);
+  for (const capability of ['events.tabs', 'events.downloads', 'vfs.app']) {
+    const offer = change({ capabilities: [capability] });
+    assert.match(incompatibility(offer, '0.2.4'), /需要宿主/);
+    assert.equal(incompatibility(offer, '0.2.5'), undefined);
+    if (capability.startsWith('events.')) assert.match(incompatibility(offer, '0.2.5', 'standalone'), /不支持/);
+  }
+  assert.match(incompatibility(change({ hostApiVersion: 99 }), '0.2.5'), /API 99/);
+  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('不应下载'));
+  await assert.rejects(fetchArtifact(entry, '0.2.4'), /需要宿主 v0\.2\.5/);
+  assert.equal(fetch.mock.callCount(), 0);
+  await verifyArtifact({ entry, manifestText, source }, '0.2.5');
+  await assert.rejects(verifyArtifact({ entry: change({ capabilities: [] }), manifestText, source }, '0.2.5'), /不符/);
+  const old = envelope({ ...manifest, minimumHostVersion: '0.2.4' });
+  await assert.rejects(verifyArtifact({ entry: { ...entry, requirements: undefined, manifestSha256: sha256(old) },
+    source, manifestText: old }, '0.2.5'), /input.text/);
+  const now = Date.now();
+  for (const patch of [{ hosts: [] }, { hosts: ['full', 'full'] }, { capabilities: ['x', 'x'] }, { minimumHostVersion: '0.2.x' }]) {
+    await assert.rejects(verifyCatalog(envelope({ type: 'app-catalog', schemaVersion: 1, sequence: 1,
+      issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60000).toISOString(),
+      apps: [change(patch)], revokedManifestDigests: [] })), /目录字段/);
+  }
+});
+
+test('安装订阅逐次传递撤权，忽略迟到的首读且只返回公开字段', async t => {
+  const { promise, resolve } = Promise.withResolvers();
+  let listener;
+  globalThis.chrome = { storage: { local: { get: () => promise }, onChanged: {
+    addListener: fn => { listener = fn; }, removeListener: fn => { assert.equal(fn, listener); listener = undefined; },
+  } } };
+  t.after(() => delete globalThis.chrome);
+  const events = [];
+  const unsubscribe = appDirectory.observe(state => events.push(state));
+  const entry = { id: 'demo' };
+  const value = enabled => ({ apps: [{ entry, enabled, grants: [], source: 'private', manifestText: 'private', batch: {} }], revoked: [] });
+  for (const enabled of [false, true]) listener({ [appStorageKey]: { newValue: value(enabled) } }, 'local');
+  resolve({ [appStorageKey]: value(false) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, [false, true].map(enabled => ({ apps: [{ entry, enabled, grants: [] }], revoked: [] })));
+  unsubscribe();
+  assert.equal(listener, undefined);
+});
+
+test('分组保存拒绝过期、撤销、换版和重复提交，允许离线清除', async t => {
+  const entry = { id: 'demo', manifestSha256: 'a'.repeat(64) };
+  const app = { entry, enabled: true, grants: ['input.text'] };
+  let state = { apps: [app], revoked: [], digest: 'catalog' };
+  globalThis.chrome = { storage: { local: { get: async () => ({ [appStorageKey]: structuredClone(state) }),
+    set: async patch => { state = patch[appStorageKey]; } } } };
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_key, action) => action() } });
+  t.after(() => { delete globalThis.chrome; delete navigator.locks; });
+  const update = { catalogDigest: state.digest, expires: Date.now() + 60000, batch: { schemaVersion: 1,
+    manifestSha256: entry.manifestSha256, total: 2, inputSha256: 'b'.repeat(64), results: [{ title: '结果', rows: [] }] } };
+  await assert.rejects(saveBatch(entry, 0, { ...update, expires: Date.now() }), /失效/);
+  await assert.rejects(saveBatch({ ...entry, manifestSha256: 'other' }, 0, update), /已改变/);
+  state.revoked.push(entry.manifestSha256);
+  await assert.rejects(saveBatch(entry, 0, update), /失效/);
+  state.revoked = [];
+  await saveBatch(entry, 0, update);
+  await assert.rejects(saveBatch(entry, 0, update), /已改变/);
+  state.apps[0].enabled = false;
+  await saveBatch(entry, 1);
+  assert.equal(state.apps[0].batch, undefined);
+});
 
 test('catalog checks signature, type, expiry, and persisted replay fence', async t => {
   globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
@@ -239,4 +317,27 @@ test('resource handles are bound to one sandbox run and its current grants', () 
   assert.deepEqual(first.invoke('sample.open', undefined, capabilities), denied);
   assert.ok(second.invoke('sample.open', undefined, capabilities).value);
   assert.deepEqual(first.invoke('sample.get', other, capabilities), denied);
+});
+
+test('签名工作台拒绝未知 API、重复或未列出的入口，手动输入受授权和会话限制', async t => {
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
+  const entry = { id: 'test', title: '示例', description: '', version: '1.0.0', manifestSha256: 'a'.repeat(64) };
+  const workspace = { kernelApi: 1, osApi: 1, title: '工作台', apps: ['test'] };
+  const index = { type: 'app-catalog', schemaVersion: 1, sequence: 1, issuedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(), apps: [entry], revokedManifestDigests: [], workspace };
+  assert.deepEqual((await verifyCatalog(envelope(index))).workspace, workspace);
+  for (const patch of [{ kernelApi: 2 }, { osApi: 0 }, { apps: ['test', 'test'] }, { apps: ['missing'] }, { title: '' }]) {
+    await assert.rejects(verifyCatalog(envelope({ ...index, workspace: { ...workspace, ...patch } })), /工作台入口/);
+  }
+  await assert.rejects(verifyCatalog(envelope({ ...index, revokedManifestDigests: [entry.manifestSha256] })), /工作台入口/);
+  const grants = ['input.text'];
+  const call = (session, allowed = grants) => session.invoke('input.text', undefined, allowed);
+  const session = createSandboxCapabilities(grants, '本次输入');
+  assert.deepEqual(call(session), { value: '本次输入' });
+  assert.ok(call(session, []).error);
+  assert.ok(call(createSandboxCapabilities([], '内容')).error);
+  assert.ok(call(createSandboxCapabilities(grants, 'a'.repeat(32769))).error);
+  session.close();
+  assert.ok(call(session).error);
 });
