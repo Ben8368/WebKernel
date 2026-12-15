@@ -258,9 +258,13 @@ test('Chromium 引导、应用中心、离线启动及双槽恢复', { timeout: 
   await frame.getByText('开始核验').click();
   try {
     await frame.locator('summary').filter({ hasText: '运行中' }).waitFor();
-    for (let i = 0; i < 120 && !context.pages().some((p) => p.url().includes('doubao.com')); i++)
+    const isDoubaoPage = (page) => {
+      try { return new URL(page.url()).origin === 'https://www.doubao.com'; }
+      catch { return false; }
+    };
+    for (let i = 0; i < 120 && !context.pages().some(isDoubaoPage); i++)
       await page.waitForTimeout(120);
-    const chat = context.pages().find((p) => p.url().includes('doubao.com'));
+    const chat = context.pages().find(isDoubaoPage);
     assert.ok(chat, '必须打开合成会话');
     await chat.waitForURL(/fixture-/, { timeout: 20000 });
     const sent = await chat.evaluate(() => JSON.parse(localStorage.getItem('sends')));
