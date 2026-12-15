@@ -123,7 +123,11 @@ function callCore(exports: any, request: Record<string, unknown>): any {
 async function checkedRuntime(expected?: CoreIdentity): Promise<CoreRuntime> {
   const config = await loadCoreConfig();
   const meta = await getReleaseMetadata();
-  const registered = config.releaseWindows[meta.version];
+  const workflow = meta.projectName === 'webkernel-workflows';
+  const registered = workflow ? config.workflowReleaseWindows?.[meta.version] : config.releaseWindows[meta.version];
+  if (workflow && config.workflowReleaseBuildIds?.[meta.version] !== meta.buildId) {
+    throw new Error('工作流宿主的发布 ID 尚未登记。');
+  }
   if (registered !== meta.releasedAt || Date.parse(meta.expiresAt) !== Date.parse(registered) + 30 * 24 * 60 * 60 * 1000) {
     throw new Error('此扩展版本尚未登记或签名租期与 Core 配置不符。');
   }

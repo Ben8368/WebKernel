@@ -131,6 +131,7 @@ test('HAL 矩阵覆盖清单权限并区分接口存在、声明和授权，不�
   const disabled = rows.filter(row => ['debugger', 'nativeMessaging'].includes(row.permission));
   assert.equal(disabled.length, 2);
   assert.ok(disabled.every(row => row.declaration === 'absent' && !row.granted));
+  assert.ok(disabled.every(row => row.availability === '默认禁用'));
   assert.deepEqual(rows.filter(row => !disabled.includes(row)).flatMap(row => row.permission ? [row.permission] : []).sort(),
     [...manifest.permissions, ...manifest.optional_permissions].sort());
   assert.ok(rows.every(row => row.minimumChrome === '120' && row.platform === 'win'));
@@ -141,11 +142,14 @@ test('HAL 矩阵覆盖清单权限并区分接口存在、声明和授权，不�
   assert.equal(rows.find(row => row.api === 'contextMenus').since, null);
   assert.equal(idle.present, true);
   assert.equal(idle.granted, false);
+  assert.equal(idle.availability, '待授权');
   const storage = rows.find(row => row.permission === 'storage');
   assert.equal(storage.granted, true);
   assert.equal(storage.present, false);
+  assert.equal(storage.availability, '接口缺失');
   manifest.optional_permissions = [];
   assert.equal((await capabilityMatrix(browser)).find(row => row.api === 'idle').declaration, 'absent');
+  assert.equal((await capabilityMatrix(browser)).find(row => row.api === 'idle').availability, '当前构建未声明');
 });
 
 test('同一应用的窗口与后台独立退出，暂停取消排队恢复并保留退出原因', async t => {

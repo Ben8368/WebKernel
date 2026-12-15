@@ -7,6 +7,9 @@
   "type": "module",
   "scripts": {
     "build:kernel": "node scripts/build-kernel.mjs",
+    "prebuild:workflows": "npm run compose",
+    "build:workflows": "node scripts/build.mjs --workflows",
+    "package:workflows": "node scripts/build.mjs --workflows --release && node scripts/package.mjs --workflows",
     "test:kernel": "tsc -p tsconfig.kernel.json && node --import tsx --test tests/kernel.test.js tests/power.test.js tests/standalone.test.mjs",
     "package:kernel": "node scripts/build-kernel.mjs --release",
     "build": "node scripts/build.mjs",

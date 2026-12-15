@@ -4,7 +4,13 @@ WebOS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗�
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
-## 独立宿主
+## 独立工作流构建
+
+在同级 WebOS 工作区可用时运行 `npm run build:workflows`，输出到 `dist/WebKernelWorkflows`。使用独立工作台，按清单组装受信工作流界面、后台和站点驱动，省去完整桌面。驱动清单声明可选站点范围，`scripting` 用于授权后的页面交互，`wasm-unsafe-eval` 用于加载签名 Core。沙箱应用不能调用受信工作台 IPC。
+
+正式发行使用 `workflow-v<版本>`、固定的 `WEBOS_RELEASE_SHA` 和独立扩展公钥 `WORKFLOW_EXTENSION_PUBLIC_KEY_B64`。按工作流摘要在 WebOS 的 `runtime-config.json` 新增 `workflowReleaseWindows[版本]` 和 `workflowReleaseBuildIds[版本]`。没有这两项登记或签名无效时禁止运行网站核验。签名目录需包含 `workspace.workflows`。先安装小红书和豆包，再安装并打开 AutoOAI。三个构建使用独立存储，关闭工作流窗口保留队列。
+
+## 纯内核独立宿主
 
 只检出本仓库即可运行 `npm ci`、`npm run test:kernel` 和 `npm run build:kernel`。加载 `dist/WebKernel`，从扩展图标打开运行环境。开发构建若未配置 `CORE_APP_PUBLIC_KEY_B64`，只提供本地管理与诊断。宿主不需要 WebOS 源码或组装缓存，运行时只接受带有兼容 `workspace` 字段的签名目录。未提供签名工作台时，仍可停用、卸载和导出本地应用数据。
 

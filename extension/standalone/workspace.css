@@ -28,3 +28,8 @@ table { border-collapse:collapse; width:100%; text-align:left; font-size:14px; w
 th,td { padding:6px 12px; border-bottom:1px solid #dae2ef }
 th { position:sticky; top:0; background:#edf1f6 }
 tbody tr:nth-child(odd) { background:white }
+.workflow { margin-top:20px }
+.workflow > h2 { display:inline-block; margin-right:1em }
+.workflow form { align-items:end; margin:16px 0 }
+.workflow form label { display:grid; flex:1 1 250px }
+.workflow [role=alert] { color:#a62b21 }

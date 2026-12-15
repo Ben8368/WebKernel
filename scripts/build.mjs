@@ -10,7 +10,9 @@ const sourceDir = resolve(projectRoot, "extension");
 const product = resolve(projectRoot, ".product");
 const distDir = resolve(projectRoot, "dist");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
-const { artifactName } = packageJson;
+const workflows = process.argv.includes("--workflows");
+const artifactName = workflows ? "WebKernelWorkflows" : packageJson.artifactName;
+const releaseTag = (workflows ? "workflow-v" : "v") + packageJson.version;
 const isRelease = process.argv.includes("--release");
 const releaseLengthMs = 30 * 24 * 60 * 60 * 1000;
 
@@ -26,7 +28,7 @@ if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version)
 const meta = {
   schemaVersion: 3,
   // Preserve the signed release identity independently of the npm and display names.
-  projectName: "oai-ads-workflow",
+  projectName: workflows ? "webkernel-workflows" : "oai-ads-workflow",
   version: packageJson.version,
   buildId: "",
   releasedAt: "",
@@ -36,6 +38,17 @@ const meta = {
 
 const manifest = JSON.parse(await readFile(resolve(sourceDir, "manifest.json"), "utf8"));
 manifest.version = packageJson.version;
+if (workflows) {
+  manifest.name = manifest.short_name = "WebKernel 工作流";
+  manifest.description = "独立运行签名应用与受信工作流";
+  manifest.action.default_title = "打开 WebKernel 工作流";
+  manifest.permissions = ["offscreen", "alarms", "storage", "system.cpu", "system.memory", "scripting"];
+  delete manifest.optional_permissions;
+  const origins = JSON.parse(await readFile(resolve(product, "generated/workflow-origins.json"), "utf8"));
+  if (!Array.isArray(origins) || !origins.length || origins.some(origin => typeof origin !== "string"
+    || !/^https:\/\/(?:\*\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}\/\*$/.test(origin))) throw new Error("工作流站点声明无效。");
+  manifest.optional_host_permissions = origins;
+}
 let buildSigningPublicKey = "";
 let coreRuntimePublicKey = "";
 function readRsaSpki(name, value) {
@@ -57,7 +70,7 @@ if (coreAppRotationPublicKey && (!coreAppPublicKey || coreAppRotationPublicKey =
 }
 const coreDriverPublicKey = readDistributionPublicKey("CORE_DRIVER_PUBLIC_KEY_B64");
 const runtimeKeyName = "CORE_RUNTIME_PUBLIC_KEY_B64";
-const chromeKeyName = "CHROME_EXTENSION_PUBLIC_KEY_B64";
+const chromeKeyName = workflows ? "WORKFLOW_EXTENSION_PUBLIC_KEY_B64" : "CHROME_EXTENSION_PUBLIC_KEY_B64";
 const coreRuntimeRotationPublicKey = readDistributionPublicKey("CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64");
 const runtimeDer = process.env[runtimeKeyName] && (isRelease || coreDriverPublicKey || coreAppRotationPublicKey || coreRuntimeRotationPublicKey)
   ? readRsaSpki(runtimeKeyName, process.env[runtimeKeyName]) : undefined;
@@ -83,9 +96,9 @@ if (isRelease) {
   const release = event.release;
   const releasedAt = Date.parse(release?.published_at);
   if (event.action !== "published" || release?.draft !== false || release.prerelease !== false
-    || release.tag_name !== `v${packageJson.version}` || !Number.isSafeInteger(release.id)
+    || release.tag_name !== releaseTag || !Number.isSafeInteger(release.id)
     || release.id < 1 || !Number.isFinite(releasedAt)) {
-    throw new Error(`A published stable GitHub Release tagged v${packageJson.version} is required.`);
+    throw new Error(`A published stable GitHub Release tagged ${releaseTag} is required.`);
   }
   const expiresAt = releasedAt + releaseLengthMs;
   const now = Date.now();
@@ -110,6 +123,12 @@ if (isRelease) {
   meta.signature = sign("RSA-SHA256", Buffer.from(JSON.stringify(signedFields)), privateKey).toString("base64");
   buildSigningPublicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64");
   coreRuntimePublicKey = runtimeDer.toString("base64");
+  if (workflows) {
+    const keys = [chromeDer.toString("base64"), readDistributionPublicKey("CHROME_EXTENSION_PUBLIC_KEY_B64"),
+      readDistributionPublicKey("KERNEL_EXTENSION_PUBLIC_KEY_B64"), coreAppPublicKey, buildSigningPublicKey,
+      coreRuntimePublicKey, ...[coreDriverPublicKey, coreAppRotationPublicKey, coreRuntimeRotationPublicKey].filter(Boolean)];
+    if (keys.includes("") || new Set(keys).size !== keys.length) throw new Error("工作流宿主需要独立的扩展身份和签名公钥。");
+  }
   if (coreAppRotationPublicKey && buildSigningPublicKey === coreAppRotationPublicKey) {
     throw new Error("The app rotation key must be separate from the other signing keys.");
   }
@@ -137,9 +156,13 @@ if (isAbsolute(outputRelativePath) || outputRelativePath.startsWith("..")) {
 await mkdir(distDir, { recursive: true });
 await rm(outputDir, { recursive: true, force: true });
 await cp(resolve(sourceDir, "icons"), resolve(outputDir, "icons"), {recursive: true});
-await cp(resolve(product, "public"), outputDir, { recursive: true });
+if (workflows) {
+  for (const file of ["batch.html", "workspace.html", "workspace.css"]) {
+    await cp(resolve(sourceDir, "standalone", file), resolve(outputDir, file));
+  }
+} else await cp(resolve(product, "public"), outputDir, { recursive: true });
 await cp(resolve(sourceDir, "app-catalog/app-sandbox.html"), resolve(outputDir, "app-sandbox.html"));
-await cp(resolve(sourceDir, "hal/offscreen.html"), resolve(outputDir, "offscreen.html"));
+if (!workflows) await cp(resolve(sourceDir, "hal/offscreen.html"), resolve(outputDir, "offscreen.html"));
 const commonBuildOptions = {
   outdir: outputDir,
   bundle: true,
@@ -148,6 +171,7 @@ const commonBuildOptions = {
   tsconfig: resolve(projectRoot, "tsconfig.json"),
 };
 const signingDefines = {
+  ...workflows && { __STANDALONE__: "true", __WORKFLOW_HOST__: "true" },
   __CORE_APP_PUBLIC_KEY_B64__: JSON.stringify(coreAppPublicKey),
   __CORE_APP_ROTATION_PUBLIC_KEY_B64__: JSON.stringify(coreAppRotationPublicKey),
   __CORE_DRIVER_PUBLIC_KEY_B64__: JSON.stringify(coreDriverPublicKey),
@@ -158,8 +182,8 @@ const signingDefines = {
 await build({
   ...commonBuildOptions,
   entryPoints: {
-    background: resolve(sourceDir, "background-entry.ts"),
-    offscreen: resolve(sourceDir, "hal/offscreen-page.ts"),
+    background: resolve(sourceDir, workflows ? "workflow-background.ts" : "background-entry.ts"),
+    ...workflows ? { batch: resolve(sourceDir, "standalone/batch.ts") } : { offscreen: resolve(sourceDir, "hal/offscreen-page.ts") },
     "app-sandbox": resolve(sourceDir, "app-catalog/sandbox-page.ts"),
   },
   format: "iife",
@@ -168,7 +192,7 @@ await build({
 await build({
   ...commonBuildOptions,
   entryPoints: {
-    workspace: resolve(product, "shell/app/extensionPageBootstrap.ts"),
+    workspace: workflows ? resolve(sourceDir, "workflow-workspace.ts") : resolve(product, "shell/app/extensionPageBootstrap.ts"),
   },
   splitting: true,
   format: "esm",
@@ -178,7 +202,7 @@ await build({
     ...signingDefines,
   },
 });
-await build({
+if (!workflows) await build({
   ...commonBuildOptions,
   entryPoints: { workspace: resolve(product, "packages/ui/styles/globals.css") },
 });

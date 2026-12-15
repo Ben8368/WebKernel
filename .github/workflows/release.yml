@@ -19,7 +19,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$GITHUB_REF" =~ ^refs/tags/(kernel-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" =~ ^refs/tags/((kernel|workflow)-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status')"
           [[ "$status" = ahead || "$status" = identical ]]
   independent-host:
@@ -73,7 +73,7 @@ jobs:
 
   package:
     needs: verify-tag
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/workflow-v')
     environment: release
     permissions:
       contents: write
@@ -121,13 +121,18 @@ jobs:
       - shell: pwsh
         run: '"WebOS: $env:WEBOS_SHA" >> $env:GITHUB_STEP_SUMMARY'
       - name: Sign and package from the published release
-        run: npm run package
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME.StartsWith('workflow-v')) { npm run package:workflows }
+          else { npm run package }
         env:
           CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
           CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64 }}
           CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
           CORE_APP_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_APP_ROTATION_PUBLIC_KEY_B64 }}
           CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
+          WORKFLOW_EXTENSION_PUBLIC_KEY_B64: ${{ vars.WORKFLOW_EXTENSION_PUBLIC_KEY_B64 }}
+          KERNEL_EXTENSION_PUBLIC_KEY_B64: ${{ vars.KERNEL_EXTENSION_PUBLIC_KEY_B64 }}
           CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
           BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
       - name: Upload ZIP and report the lease
@@ -137,6 +142,13 @@ jobs:
         run: |
           $release = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).release
           $project = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          $windowKey = 'releaseWindows'
+          $idKey = 'releaseBuildIds'
+          if ($env:GITHUB_REF_NAME.StartsWith('workflow-v')) {
+            $project.artifactName = 'WebKernelWorkflows'
+            $windowKey = 'workflowReleaseWindows'
+            $idKey = 'workflowReleaseBuildIds'
+          }
           $meta = Get-Content -Raw -LiteralPath "dist/$($project.artifactName)/build-meta.json" | ConvertFrom-Json -DateKind String
           $zip = "dist/$($project.artifactName)-v$($project.version).zip"
           $assetName = Split-Path -Leaf $zip
@@ -161,6 +173,6 @@ jobs:
             "发布资产 $assetName SHA-256 $zipHash"
             "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
-            "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json releaseWindows[version]。"
-            "将构建 ID $($meta.buildId) 登记到同一文件的 releaseBuildIds[version]。"
+            "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json ${windowKey}[version]。"
+            "将构建 ID $($meta.buildId) 登记到同一文件的 ${idKey}[version]。"
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

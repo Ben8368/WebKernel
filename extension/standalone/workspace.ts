@@ -17,6 +17,37 @@ const notice = element('notice');
 const dialog = document.querySelector('dialog')!;
 const runs = new InstanceManager();
 const outputs = new Map<string, string>();
+type Renderer = (id: string, container: HTMLElement, signal: AbortSignal) => Promise<() => void>;
+let mountWorkflow: Renderer | undefined;
+export function registerWorkflowRenderer(renderer: Renderer) { mountWorkflow = renderer; }
+
+async function openWorkflow(entry: Entry) {
+  if (!mountWorkflow || runs.has(entry.id)) return;
+  const instance = runs.start(entry.id);
+  try {
+    const launch = await authorizeLaunch(entry.id);
+    instance.signal.throwIfAborted();
+    if (launch.executable.runtime !== 'workflow' || launch.app.entry.manifestSha256 !== entry.manifestSha256
+      || !catalog || launch.catalogDigest !== catalog.digest) throw new Error('工作流已改变，请刷新目录。');
+    const panel = document.createElement('article');
+    panel.className = 'workflow';
+    const heading = document.createElement('h2');
+    heading.textContent = entry.title;
+    const content = document.createElement('div');
+    panel.append(heading);
+    action(panel, '关闭窗口', async () => { instance.stop(); await render(); });
+    panel.append(content);
+    element('apps').before(panel);
+    instance.defer(() => panel.remove());
+    instance.defer(await mountWorkflow(entry.id, content, instance.signal));
+    panel.querySelector('button')?.focus();
+    await render();
+  } catch (error) {
+    instance.finish('failed');
+    await render();
+    throw error;
+  }
+}
 let catalog: Catalog | undefined;
 let busy = false;
 let expiry: ReturnType<typeof setTimeout>;
@@ -153,7 +184,10 @@ async function render() {
       const batch = installed.batch;
       const instance = runs.get(id);
       if (instance) {
-        action(card, '停止', async () => instance.stop());
+        action(card, entry.requirements?.runtime === 'workflow' ? '关闭窗口' : '停止', async () => {
+          instance.stop();
+          await render();
+        });
         if (instance.suspendable) {
           const paused = instance.state === 'suspended';
           action(card, paused ? '继续处理' : '本组后暂停', async () => {
@@ -203,7 +237,11 @@ async function render() {
             card.append(label);
           }
         }
-        if (!running) action(card, '运行', () => launch(installed.entry, readInput()));
+        if (!running && offer.requirements?.runtime === 'workflow') {
+          action(card, '打开', () => openWorkflow(offer));
+        } else if (!running && offer.requirements?.runtime !== 'site-adapter') {
+          action(card, '运行', () => launch(installed.entry, readInput()));
+        }
         if (input && canBatch(installed.grants) && !running && (!batch || batch.results.length < batch.total)) {
           const hint = document.createElement('p');
           hint.textContent = batch ? '请重新输入相同的分组文本，从下一组继续。'
@@ -313,14 +351,17 @@ window.addEventListener('pagehide', () => { runs.stopAll(); });
 void invoke<ReturnType<typeof powerStatus>>('kernel.status').then(status => {
   element('diagnostics').textContent = '内核已就绪 · 当前进程启动于 ' + new Date(status.startedAt).toLocaleString();
 }).catch(fail);
-void capabilityMatrix().then(rows => {
+function renderCapabilities(rows: Awaited<ReturnType<typeof capabilityMatrix>>) {
   const details = document.createElement('details');
+  details.id = 'capabilities';
+  const previous = document.getElementById('capabilities') as HTMLDetailsElement | null;
+  details.open = previous?.open ?? false;
   const summary = document.createElement('summary');
   summary.textContent = '浏览器能力 · ' + rows[0].platform + ' · Chrome ' + rows[0].minimumChrome + '+';
   details.append(summary);
   const table = document.createElement('table');
   const header = table.createTHead().insertRow();
-  for (const name of ['接口', '调用版本', '权限', '探测', '实现', '适用条件']) {
+  for (const name of ['接口', '实际可用状态', '调用版本', '权限', '探测', '实现', '适用条件']) {
     const cell = document.createElement('th');
     cell.textContent = name;
     header.append(cell);
@@ -330,6 +371,7 @@ void capabilityMatrix().then(rows => {
     const row = body.insertRow();
     const grant = item.declaration === 'absent' ? '未声明' : item.granted ? '已授权' : '未授权';
     row.insertCell().textContent = item.api;
+    row.insertCell().textContent = item.availability;
     row.insertCell().textContent = item.since ? 'Chrome ' + item.since + '+' : '未标注';
     row.insertCell().textContent = (item.permission ? item.permission + ' · ' + grant : '无需额外权限')
       + (item.siteAccess ? ' · 另需站点授权' : '');
@@ -338,7 +380,20 @@ void capabilityMatrix().then(rows => {
     row.insertCell().textContent = item.constraint ?? '按当前平台探测';
   }
   details.append(table);
-  element('diagnostics').after(details);
-}).catch(fail);
+  if (previous) previous.replaceWith(details);
+  else element('diagnostics').after(details);
+}
+let capabilityRevision = 0;
+function refreshCapabilities() {
+  const revision = ++capabilityRevision;
+  void capabilityMatrix().then(rows => {
+    if (revision === capabilityRevision) renderCapabilities(rows);
+  }).catch(error => {
+    if (revision === capabilityRevision) fail(error);
+  });
+}
+chrome.permissions.onAdded.addListener(refreshCapabilities);
+chrome.permissions.onRemoved.addListener(refreshCapabilities);
+refreshCapabilities();
 void render().catch(fail);
 void refresh().catch(fail);

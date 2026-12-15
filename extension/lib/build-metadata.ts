@@ -1,4 +1,5 @@
 import { formatReleaseTime } from './release-time.mjs';
+import { projectName } from './host-profile';
 
 declare const __BUILD_SIGNING_PUBLIC_KEY_B64__: string;
 
@@ -17,7 +18,8 @@ export function getBuildMetadata(): Promise<any> {
 
 export async function getReleaseMetadata(): Promise<any> {
   const meta = await getBuildMetadata();
-  if (meta?.schemaVersion !== 3 || meta.projectName !== 'oai-ads-workflow'
+  if (meta?.schemaVersion !== 3 || meta.projectName !== projectName
+    || meta.version !== chrome.runtime.getManifest().version
     || typeof meta.kernelSha !== 'string' || !/^[0-9a-f]{40}$/.test(meta.kernelSha)
     || typeof meta.webosSha !== 'string' || !/^[0-9a-f]{40}$/.test(meta.webosSha)
     || !/^\d+\.\d+\.\d+$/.test(meta.version || '') || !/^github-release-\d+$/.test(meta.buildId || '')
