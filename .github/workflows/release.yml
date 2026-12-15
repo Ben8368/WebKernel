@@ -173,6 +173,6 @@ jobs:
             "发布资产 $assetName SHA-256 $zipHash"
             "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
             "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
-            "将 UTC 原值 $($meta.releasedAt) 登记到 Core 的 runtime-config.json ${windowKey}[version]。"
+            "将 UTC 原值 $($meta.releasedAt) 登记到 WebOS 仓库的 runtime-config.json ${windowKey}[version]。"
             "将构建 ID $($meta.buildId) 登记到同一文件的 ${idKey}[version]。"
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

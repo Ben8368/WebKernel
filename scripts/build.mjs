@@ -4,6 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { formatReleaseTime } from "../extension/lib/release-time.mjs";
+import { releaseProject } from "../extension/lib/release-project.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDir = resolve(projectRoot, "extension");
@@ -27,8 +28,7 @@ if (!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(packageJson.version)
 
 const meta = {
   schemaVersion: 3,
-  // Preserve the signed release identity independently of the npm and display names.
-  projectName: workflows ? "webkernel-workflows" : "oai-ads-workflow",
+  projectName: releaseProject(workflows),
   version: packageJson.version,
   buildId: "",
   releasedAt: "",

@@ -30,8 +30,8 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 安装
 
-1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
-2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
+1. 在 [WebKernel Releases](https://github.com/Ben8368/WebKernel/releases) 选择 `v<版本>`，下载完整工作台 `WebOS-v<版本>.zip` 并解压到固定目录。[WebOS Releases](https://github.com/Ben8368/WebOS/releases) 提供 Wasm Core、应用和驱动，安装扩展时无需手动下载这些资产。
+2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择解压后包含 `manifest.json` 的 `WebOS/` 目录。
 3. 固定「WebOS」，点击扩展图标打开独立工作台。
 
 ## 使用
@@ -43,23 +43,25 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 发布配置
 
-MV3 仓库需要以下 Actions 配置：
+在 WebKernel 仓库设置以下 Actions 变量和密钥。
 
 - `release` Environment 的 Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 用于签署扩展发布凭证，值为 RSA 私钥 PEM 的 Base64 编码。
 - Variable `CHROME_EXTENSION_PUBLIC_KEY_B64`：用于固定 Chrome 扩展 ID 的 RSA SPKI DER 公钥，做 Base64，跨版本复用。
-- Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 Core 仓库 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。发布脚本继续校验此公钥格式。
+- Variable `CORE_RUNTIME_PUBLIC_KEY_B64`：与 WebOS 仓库 `release` Environment 的 Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 配对的 RSA SPKI DER 公钥，做 Base64。发布脚本继续校验此公钥格式。
 - Variable `CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64`：计划轮换 Core 签名期间使用的第二把公钥，格式相同。先部署同时信任两把公钥的扩展，再更新 Core 运行时发布密钥。
-- Variable `CORE_APP_PUBLIC_KEY_B64`：Core 应用签名专用的 RSA SPKI DER 公钥，做 Base64。配置后应用中心可以读取正式签名目录。开发构建也可使用该公钥验证测试目录。
+- Variable `CORE_APP_PUBLIC_KEY_B64`：WebOS 应用签名专用的 RSA SPKI DER 公钥，做 Base64。配置后应用中心可以读取正式签名目录。开发构建也可使用该公钥验证测试目录。
 - Variable `CORE_APP_ROTATION_PUBLIC_KEY_B64`：计划轮换期间的第二个应用签名公钥，格式相同。过渡构建可验证两把公钥签发的目录和包，旧包迁移完成后发布仅信任新公钥的构建。
 
 发布步骤：
 
 1. 用 `npm version <版本> --no-git-tag-version` 同步 `package.json` 与锁文件并提交。构建从 `package.json` 读取版本并生成完整的 `dist/WebOS/manifest.json`。
 2. 在 `main` 历史内的提交上创建 tag 为 `v<版本>` 的稳定版 GitHub Release。Actions 使用固定版本的 Node.js 执行 `npm ci`、`npm test` 和 `npm run package`，生成签名扩展并上传 `WebOS-v<版本>.zip`。
-3. 将发布摘要中的 `releasedAt` 和 `buildId` 分别登记到 Core 仓库 `runtime-config.json` 的 `releaseWindows[版本号]` 和 `releaseBuildIds[版本号]`。保留既有登记。
+3. 将发布摘要中的 `releasedAt` 和 `buildId` 分别登记到 WebOS 仓库 `runtime-config.json` 的 `releaseWindows[版本号]` 和 `releaseBuildIds[版本号]`。保留既有登记。
 4. 撤销发布时，将该版本的 `github-release-<id>` 加入 `revokedBuildIds`。更新提示会跳过已撤销、缺少构建 ID 或 ID 格式无效的版本。旧配置未提供构建 ID 时仍按原规则核验已安装的扩展。
 
-Wasm Core 的发布与运行配置见 WebOS 仓库 README。`build-meta.json` 的 `projectName: oai-ads-workflow` 是已发布构建凭证的签名协议字段。兼容旧版运行清单的下载来源也保留了历史仓库名。
+Wasm Core 的发布与运行配置见 [WebOS README](https://github.com/Ben8368/WebOS#发布-core)。AutoOAI 的 Wasm 负责生成提示词和解析回复。WebKernel 在调用前检查发布凭证、租期、运行开关、撤销记录、签名和摘要。
+
+`build-meta.json` 的 `projectName` 参与签名。完整工作台的新构建使用 `webos`，独立工作流使用 `webkernel-workflows`。已发布的 ZIP 由随包代码核验原凭证，不能单独替换元数据。WebKernel 从 v0.2.0 起兼容旧清单中的历史仓库地址，实际下载使用 `extension/release-source.json` 指定的 WebOS 仓库。
 
 将 `release` Environment 限制为发布 tag 并配置审批人。发布标签规则保护已存在的 `v` 加数字开头的标签。工作流复核 GitHub 上 ZIP 资产的 SHA-256，将源码提交和摘要写入发布记录。迁移时用私钥备份配置 Environment Secret，核对发布配置后移除原仓库级同名 Secret。
 
@@ -75,8 +77,16 @@ Wasm Core 的发布与运行配置见 WebOS 仓库 README。`build-meta.json` �
 
 ## 本地开发
 
-```powershell
-$env:WEBOS_WORKSPACE = '..\WebOS'
+使用与 CI 一致的 Node.js 22.24.0 和 npm。默认将两个仓库检出到同一父目录，WebKernel 会自动找到 `../WebOS`。如果目录不同，先按实际路径设置两个环境变量。
+
+| 环境 | 用户态目录 | Wasm 工作区 |
+| --- | --- | --- |
+| PowerShell | `$env:WEBOS_WORKSPACE = 'D:/src/WebOS'` | `$env:CORE_WORKSPACE = $env:WEBOS_WORKSPACE` |
+| Bash 或 Zsh | `export WEBOS_WORKSPACE="$HOME/src/WebOS"` | `export CORE_WORKSPACE="$WEBOS_WORKSPACE"` |
+
+在 WebKernel 根目录运行以下命令。
+
+```sh
 npm ci
 npm test
 npm run typecheck
@@ -85,12 +95,14 @@ npm run build
 
 构建结果在 `dist/WebOS/`，可在 Chrome 开发者模式中加载并操作工作台。
 
-契约和 Chromium 回归默认使用同级 `../WebOS`。跨仓契约改动可在 WebKernel 的 **Runtime Contract** 手动选择 WebKernel 分支，输入配套的 `webos_sha`，从运行摘要核对实际测试的两个 SHA。正式发布将 `WEBOS_RELEASE_SHA` 设为 WebOS `main` 历史中通过审查的完整 SHA。工作流在签名前用该提交构建 Wasm 并验证运行时契约。独立工作区需同时指定 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE`。
+契约和 Chromium 回归默认使用同级 `../WebOS`。跨仓契约改动可在 WebKernel 的 **Runtime Contract** 手动选择 WebKernel 分支，输入配套的 `webos_sha`，从运行摘要核对实际测试的两个 SHA。正式发布将 `WEBOS_RELEASE_SHA` 设为 WebOS `main` 历史中通过审查的完整 SHA。工作流在签名前用该提交构建 Wasm 并验证运行时契约。
 
-```powershell
-cargo build --manifest-path ../WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
+本地验证时，先在 [WebOS 根目录](https://github.com/Ben8368/WebOS#本地构建) 运行 `cargo build --locked --release --target wasm32-unknown-unknown`，再回到 WebKernel 根目录运行契约测试。测试会用临时密钥生成签名产物，最后重新构建开发版。
+
+```sh
 npm run compose
 node --import tsx --test tests/runtime-contract.test.mjs
+npm run build
 ```
 
 应用中心和独立工作台的 Chromium 回归使用隔离配置和签名夹具。准备 Playwright 和 Chromium 后运行 `node --test tests/app-catalog-browser.mjs tests/standalone-browser.mjs`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 模块和 Chromium 可执行文件。测试独立检出的 WebOS 版本时，先在该工作区构建 Wasm，再将 `CORE_WORKSPACE` 和 `WEBOS_WORKSPACE` 指向该目录，重新执行 `npm run compose`。

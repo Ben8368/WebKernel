@@ -6,7 +6,7 @@
 
 ## 与 Core 的契约
 
-- 运行配置要求 `schemaVersion === 2`；清单字段、资产名和 ABI 见 `core-client.ts`。这些由 Core 发布，任何改动都要同时检查 Core 仓库并说明对已安装旧扩展的影响。
+- 运行配置要求 `schemaVersion === 2`；清单字段、资产名和 ABI 见 `core-client.ts`。WebOS 发布运行配置和签名 Core，任何改动都要同时检查 WebOS 仓库并说明对已安装旧扩展的影响。
 - Core 返回 `null` 表示输入无效或回复不合格，扩展应当继续等待或暂停任务，不能自行放宽解析。不要在扩展里重新实现提示词或解析逻辑。
 - Wasm 实例化时不提供任何 import，只调用 `memory`、`alloc`、`dealloc`、`process`、`output_len`。
 
@@ -30,8 +30,8 @@
 
 - 扩展通过 GitHub Releases 分发签名 ZIP，解压后在 Chrome 开发者模式下加载。项目不计划上架 Chrome 网上应用店（Chrome Web Store）。
 - 以 `package.json` 为扩展版本来源。用 `npm version <版本> --no-git-tag-version` 同步锁文件，构建时把版本写入产物的 `manifest.json`。稳定版 Release tag 必须是 `v<version>`。
-- `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `WebOS-v<版本>.zip`，并在摘要中给出需登记到 Core `releaseWindows` 的 `releasedAt`。
-- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 Core 的签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
+- `release.yml` 在 Windows 上运行 `npm test` 和 `npm run package`，上传 `WebOS-v<版本>.zip`，并在摘要中给出需登记到 WebOS `runtime-config.json` 中 `releaseWindows` 的 `releasedAt`。
+- Secret `BUILD_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只在发布构建中使用。Variable `CHROME_EXTENSION_PUBLIC_KEY_B64` 固定扩展 ID。Variable `CORE_RUNTIME_PUBLIC_KEY_B64` 必须与 WebOS 的 Core 签名私钥配对，构建时内置到 JavaScript。产物中不得包含私钥。
 - 未签名的开发构建可用于操作工作台。后台网站核验使用已登记且租期有效的签名发布构建。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
@@ -39,7 +39,7 @@
 
 提交前运行，与 CI 一致：
 
-```powershell
+```sh
 npm run compose
 npm ci
 npm test
@@ -47,10 +47,13 @@ npm run typecheck
 npm run build
 ```
 
-改动 `core-client.ts`、`core-config.ts` 或构建元数据时，在 WebKernel 根目录构建同级 WebOS 的 Wasm 并运行契约测试。用独立的 WebOS 工作区测试时，在该目录构建 Wasm 并设置 `CORE_WORKSPACE`。
+改动 `core-client.ts`、`core-config.ts` 或构建元数据时，先在 WebOS 根目录构建 Wasm，再在 WebKernel 根目录运行契约测试。非同级检出时将 `WEBOS_WORKSPACE` 和 `CORE_WORKSPACE` 指向 WebOS 根目录。
 
-```powershell
-cargo build --manifest-path ../WebOS/Cargo.toml --locked --release --target wasm32-unknown-unknown
+```sh
+# WebOS
+cargo build --locked --release --target wasm32-unknown-unknown
+# WebKernel
+npm run compose
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 

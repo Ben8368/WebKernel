@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,7 +21,7 @@ test("SDK 3 类型与内核调用表一致，旧用户态无 SDK 3 时保留兼�
 
 test("MV3 verifies and runs the signed Core Wasm through the public runtime contract", async t => {
   const core = resolve(process.env.CORE_WORKSPACE || "../WebOS");
-  const tmp = await mkdtemp(join(tmpdir(), "oai-runtime-contract-"));
+  const tmp = await mkdtemp(join(tmpdir(), "webos-runtime-contract-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const json = async path => JSON.parse(await readFile(path, "utf8"));
   const { artifactName, version } = await json("package.json");
@@ -112,8 +112,24 @@ test("MV3 verifies and runs the signed Core Wasm through the public runtime cont
   untrustedAsset = undefined;
   await assert.rejects(assertCoreReady(), /签名无效/);
   corruptSignature = false;
+  const manifestUrl = `${root}/runtime-manifest.json`;
+  const signatureUrl = `${root}/runtime-manifest.sig`;
+  const original = files.get(manifestUrl);
+  const signature = files.get(signatureUrl);
+  function signWithUrl(url) {
+    const manifest = JSON.parse(original);
+    manifest.wasm.url = url;
+    const bytes = Buffer.from(JSON.stringify(manifest));
+    files.set(manifestUrl, bytes);
+    files.set(signatureUrl, sign("RSA-SHA256", bytes, privateKey).toString("base64"));
+  }
+  signWithUrl(`${root}/other.wasm`);
+  await assert.rejects(assertCoreReady(), /清单内容无效/);
+  signWithUrl(`${root}/core.wasm`);
   untrustedAsset = "core.wasm";
   await assert.rejects(assertCoreReady(), /Wasm 下载来源无效/);
+  files.set(manifestUrl, original);
+  files.set(signatureUrl, signature);
   untrustedAsset = undefined;
   corruptWasm = true;
   await assert.rejects(assertCoreReady(), /SHA-256 校验失败/);
