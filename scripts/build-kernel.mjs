@@ -113,6 +113,8 @@ for (const path of [
 ]) {
   await cp(resolve(sourceDir, path), resolve(outputDir, path.split('/').at(-1)));
 }
+const workspaceHtml = resolve(outputDir, 'workspace.html');
+await writeFile(workspaceHtml, (await readFile(workspaceHtml, 'utf8')).replace('__WEBKERNEL_VERSION__', packageJson.version));
 const { metafile } = await build({
   absWorkingDir: projectRoot,
   outdir: outputDir,

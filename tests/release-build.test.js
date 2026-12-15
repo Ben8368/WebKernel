@@ -130,6 +130,9 @@ test("release metadata is tied to the published release and is stable when rebui
   for (const file of ["workspace.html", "workspace.js", "workspace.css", "app-sandbox.html", "app-sandbox.js", "guest.html","guest.js","offscreen.js","offscreen.html"]) {
     assert.ok(entries[`WebKernel/${file}`]);
   }
+  const workspaceHtml = Buffer.from(entries['WebKernel/workspace.html']).toString('utf8');
+  assert.ok(workspaceHtml.includes(`<span>v${packageJson.version}</span>`));
+  assert.ok(!workspaceHtml.includes('__WEBKERNEL_VERSION__'));
   assert.equal(entries["WebKernel/archive-worker.js"], undefined);
   assert.equal(entries["WebKernel/startupAppearance.js"], undefined);
   assert.equal(entries["WebKernel/panel-entry.js"], undefined);
