@@ -1,3 +1,4 @@
+import { selectTarget } from '../hal/site-events';
 import { sandboxes as workers } from '../kernel/instances';
 import { appStorageKey, installedApps, type authorizeLaunch, type InstalledSnapshot } from './manager';
 import { createSyscalls } from '../kernel/registry';
@@ -12,8 +13,11 @@ export async function runSandboxApp(
 ): Promise<SampleResult> {
   if (executable.runtime !== 'javascript') throw new Error('此应用需要工作流运行时。');
   const { source } = executable;
-  const deadline = Math.min(expires, Date.now() + 5000);
   const id = app.entry.id;
+  signal.throwIfAborted();
+  const network = capabilities.includes('events.network');
+  const target = network || capabilities.includes('events.navigation') ? await selectTarget(id, network) : undefined;
+  const deadline = Math.min(expires, Date.now() + 5000);
   signal.throwIfAborted();
 
   function current(state: InstalledSnapshot | undefined) {
@@ -51,7 +55,7 @@ export async function runSandboxApp(
       const session = createSyscalls(id, capabilities, async () => {
         const installed = current(await installedApps());
         return !!installed && !done && Date.now() < deadline;
-      }, input);
+      }, input, target);
 
       async function handle(message: unknown) {
         if (done) return;
@@ -84,7 +88,7 @@ export async function runSandboxApp(
       instance.defer(() => channel.port2.close());
       instance.defer(() => session.close());
       const onRemoved = ({ permissions = [] }: chrome.permissions.Permissions) => {
-        if (permissions.some(permission => capabilities.includes('events.' + permission))) instance.stop();
+        if (target || permissions.some(permission => capabilities.includes('events.' + permission))) instance.stop();
       };
       if (capabilities.some(name => name.startsWith('events.'))) {
         chrome.permissions.onRemoved.addListener(onRemoved);

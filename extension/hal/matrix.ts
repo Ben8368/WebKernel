@@ -21,7 +21,7 @@ const rows: Row[] = [
   { api: 'tabs.metadata', since: 88, constraint: '仅获准时可读受限字段', permission: 'tabs', status: 'host', probe: c => c.tabs?.query },
   { api: 'scripting', since: 106, constraint: '按文档 ID 指定目标', permission: 'scripting', siteAccess: true, status: 'host', probe: c => c.scripting?.executeScript },
   { api: 'tabGroups', since: 90, permission: 'tabGroups', status: 'planned', probe: c => c.tabGroups?.query },
-  { api: 'webNavigation', since: 106, constraint: '按文档 ID 过滤', permission: 'webNavigation', status: 'planned', probe: c => c.webNavigation?.onCommitted?.addListener },
+  { api: 'webNavigation', since: 106, constraint: '按文档 ID 过滤', permission: 'webNavigation', siteAccess: true, status: 'syscall', probe: c => c.webNavigation?.onCommitted?.addListener },
   { api: 'bookmarks', since: 90, permission: 'bookmarks', status: 'planned', probe: c => c.bookmarks?.getTree },
   { api: 'history', since: 96, permission: 'history', status: 'planned', probe: c => c.history?.search },
   { api: 'cookies', since: 88, permission: 'cookies', siteAccess: true, status: 'planned', probe: c => c.cookies?.get },
@@ -30,7 +30,9 @@ const rows: Row[] = [
   { api: 'sessions', since: 96, permission: 'sessions', status: 'planned', probe: c => c.sessions?.getRecentlyClosed },
   { api: 'topSites', since: 96, permission: 'topSites', status: 'planned', probe: c => c.topSites?.get },
   { api: 'management', since: 88, permission: 'management', status: 'planned', probe: c => c.management?.getAll },
-  { api: 'webRequest', since: 106, constraint: '按文档 ID 过滤', permission: 'webRequest', siteAccess: true, status: 'planned', probe: c => c.webRequest?.onCompleted?.addListener },
+  { api: 'webRequest', since: 106, constraint: '按文档 ID 过滤', permission: 'webRequest', siteAccess: true, status: 'syscall', probe: c => c.webRequest?.onCompleted?.addListener },
+  { api: 'debugger', since: null, constraint: 'CDP 仅限独立诊断构建，当前禁用', permission: 'debugger', status: 'planned', probe: c => c.debugger?.attach },
+  { api: 'runtime.connectNative', since: null, constraint: '仅桌面端且需要本机宿主，当前禁用', permission: 'nativeMessaging', status: 'planned', probe: c => c.runtime?.connectNative },
   { api: 'contextMenus', since: null, constraint: '仅扩展上下文', permission: 'contextMenus', status: 'planned', probe: c => c.contextMenus?.create },
 ];
 

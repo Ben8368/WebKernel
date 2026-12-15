@@ -4,13 +4,16 @@ header,.bar,form { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 header { border-bottom:1px solid #d6dfea; padding-bottom:18px }
 header strong { font-size:20px }
 header button { margin-left:auto }
-button,textarea { font:inherit; color:inherit; border:1px solid #bdcde4; border-radius:8px; padding:7px 14px; background:white }
+input,select { max-width:100%; box-sizing:border-box; margin:6px 8px 6px 0 }
+button:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible { outline:3px solid #096755; outline-offset:2px }
+button,textarea,select { font:inherit; color:inherit; border:1px solid #bdcde4; border-radius:8px; padding:7px 14px; background:white }
 button { cursor:pointer }
 button:hover { background:#eef4ff }
 button:disabled { opacity:.55; cursor:default }
 #refresh,button[value=accept] { background:#135ac4; color:white; border-color:#135ac4 }
 #apps { display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); margin:26px auto }
 article,dialog { background:white; border-radius:16px; padding:22px; border:1px solid #dae2ef; overflow-wrap:anywhere }
+article label { display:inline-flex; align-items:center; margin:0 12px 8px 0 }
 article button { margin:4px 8px 4px 0 }
 dialog { width:min(430px,78%) }
 dialog::backdrop { background:#16294470 }

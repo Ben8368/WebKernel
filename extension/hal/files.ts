@@ -5,8 +5,8 @@ export type AppFile = {
 };
 const limit = 8192;
 
-function databaseFile(app: string, name: string): AppFile {
-  async function access(text?: string, allowed?: () => Promise<boolean>) {
+function databaseFile(app: string, name: string): AppFile & { remove(): Promise<void> } {
+  async function access(text?: string | null, allowed?: () => Promise<boolean>) {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('kernel-vfs', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('files');
@@ -19,13 +19,13 @@ function databaseFile(app: string, name: string): AppFile {
         const tx = db.transaction('files', text === undefined ? 'readonly' : 'readwrite');
         const store = tx.objectStore('files');
         const key = [app, name];
-        const request = text === undefined ? store.get(key) : store.put(text, key);
+        const request = text === undefined ? store.get(key) : text === null ? store.delete(key) : store.put(text, key);
         tx.oncomplete = () => resolve(text ?? request.result ?? '');
         tx.onabort = () => reject(tx.error ?? new Error('文件事务已中止。'));
       });
     } finally { db.close(); }
   }
-  return { read: () => access(), async write(text, allowed) { await access(text, allowed); return true; } };
+  return { read: () => access(), remove: () => access(null).then(() => {}), async write(text, allowed) { await access(text, allowed); return true; } };
 }
 
 function fileHandle(file: FileSystemFileHandle): AppFile {
@@ -46,6 +46,37 @@ function fileHandle(file: FileSystemFileHandle): AppFile {
       } catch (error) { await stream.abort().catch(() => {}); throw error; }
     },
   };
+}
+
+// 文件选择、导出和删除只由宿主界面触发，沙箱无法选择本机路径。
+export function persistentSlot(app: string, path: string) {
+  const match = /^(db|opfs)\/(0|[1-9]|1[0-5])$/.exec(path);
+  if (!match || !/^[a-z][a-z0-9-]{0,39}$/.test(app)) throw new Error('文件位置无效。');
+  const [, mount, name] = match;
+  if (mount === 'db') return databaseFile(app, name);
+  async function directory(create: boolean) {
+    const root = await navigator.storage.getDirectory();
+    const base = await root.getDirectoryHandle('kernel-vfs', { create });
+    return base.getDirectoryHandle(app, { create });
+  }
+  async function open(create: boolean) {
+    return fileHandle(await (await directory(create)).getFileHandle(name, { create }));
+  }
+  return {
+    async read() { return (await open(false)).read(); },
+    async write(text: string, current: () => Promise<boolean>) {
+      if (text.length > limit || !await current()) return false;
+      return (await open(true)).write(text, current);
+    },
+    async remove() { await (await directory(false)).removeEntry(name); },
+  };
+}
+
+export async function selectedText(file: File) {
+  if (file.size > limit * 4) throw new Error('文件过大。');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+  if (text.length > limit || text.includes('\0')) throw new Error('请选择最多 8192 个字符的 UTF-8 文本。');
+  return text;
 }
 
 export class AppFiles {

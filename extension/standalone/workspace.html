@@ -14,6 +14,15 @@
     <p id="diagnostics"></p>
     <div class="bar"><button id="refresh">刷新签名目录</button><span role="status" id="notice"></span></div>
     <section id="apps" aria-label="签名应用"></section>
+    <details>
+      <summary>历史记录</summary>
+      <input type="file" accept=".json" aria-label="选择历史记录" id="archive">
+      <output id="preview" aria-live="polite"></output>
+      <button id="import" disabled>确认导入</button>
+      <button id="undo" disabled>撤销上次导入</button>
+      <button id="download-history">导出历史记录</button>
+      <output id="history"></output>
+    </details>
     <dialog aria-labelledby="name">
       <h2 id="name"></h2><p id="permissions"></p>
       <form method="dialog"><button value="cancel" autofocus>取消</button><button value="accept">确认安装</button></form>

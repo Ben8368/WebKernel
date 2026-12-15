@@ -22,4 +22,14 @@
 
 工作台通过 `@kernel/instances` 查询当前文档的受信窗口和沙箱，通过 `kernel.status` 获取后台任务快照。最小化仅标记窗口挂起，后台任务不会随窗口关闭而停止。任务的暂停命令先持久化检查点，再中止本次执行。重复恢复合并为一次，退出时释放租约。实例标识只在当前进程有效。
 
+## 独立宿主与平台范围
+
+工作台向后台的 `workflow.checkpoint` 提交只读分组结果。后台核对检查点版本、应用摘要、已完成前缀与目录有效期，在安装锁内写入。Worker 重启后重新握手，响应丢失时由用户核对进度后续跑。输入原文不写入检查点。
+
+| 接口 | 适用范围 | 当前行为 |
+| --- | --- | --- |
+| `chrome.debugger` | CDP 诊断需要额外调试权限与明确目标 | 默认禁用，清单未申请权限，应用调用不可用 |
+| `runtime.connectNative` | 桌面浏览器还需用户安装本机宿主及指定扩展身份 | 默认禁用，未注册本机宿主或授予权限 |
+| 其他浏览器 | 仅验收具备本项目 MV3 接口的 Chromium 构建 | 未验证的浏览器不宣称兼容，缺失能力拒绝调用 |
+
 在 WebKernel 根目录运行 `node --import tsx scripts/syscall-types.mjs`，从调用表生成配对 WebOS 的 `sdk/syscall.d.ts`。修改方法或字段后运行 `node --import tsx --test tests/runtime-contract.test.mjs` 核对声明。独立构建无需 WebOS 源码。

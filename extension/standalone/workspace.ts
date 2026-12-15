@@ -1,3 +1,5 @@
+import { historyActions } from './history';
+import { fileActions } from './files';
 import { InstanceManager } from '../kernel/instances';
 import { appDirectory, authorizeLaunch, installApp, installedApps, prepareApp, refreshCatalog, saveBatch,
   setAppState, appStorageKey, type InstalledSnapshot } from '../app-catalog/manager';
@@ -84,7 +86,7 @@ async function launch(entry: Entry, input?: string, batch?: { previous?: TextChe
           throw new Error('分组进度已改变，请重新确认。');
         }
         await runTextWorkflow(input, manifestSha256, current, signal, execute,
-          next => saveBatch(entry, next.results.length - 1, { batch: next, catalogDigest, expires }));
+          next => invoke<void>('workflow.checkpoint', { id, batch: next, catalogDigest, expires }));
       });
     } else {
       const result = await execute(input);
@@ -114,6 +116,10 @@ async function render() {
   // 更新其他应用状态时，保留同一已签名版本尚未提交的输入。
   const drafts = new Map(Array.from(document.querySelectorAll<HTMLTextAreaElement>('textarea[data-digest]'),
     node => [node.dataset.digest, node.value] as const));
+  const selected = new Set(Array.from(document.querySelectorAll<HTMLInputElement>('input[data-option]:checked'), node => node.dataset.option));
+  const active = document.activeElement as HTMLElement | null;
+  const owner = active?.closest('article')?.id;
+  const selection = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd] : undefined;
   const cards = document.createDocumentFragment();
   const local = new Map(state.apps.map(item => [item.entry.id, item]));
   for (const id of new Set([...available.keys(), ...local.keys()])) {
@@ -121,7 +127,10 @@ async function render() {
     const offer = available.get(id);
     const entry = offer ?? installed!.entry;
     const card = document.createElement('article');
+    card.id = 'app-' + id;
     const heading = document.createElement('h2');
+    heading.id = 'name-' + id;
+    card.setAttribute('aria-labelledby', heading.id);
     heading.textContent = entry.title;
     const description = document.createElement('p');
     description.textContent = entry.description;
@@ -156,6 +165,22 @@ async function render() {
       }
       if (installed.enabled && !revoked && !reason && offer?.manifestSha256 === digest) {
         let input: HTMLTextAreaElement | undefined;
+        const options = new Map<string, HTMLInputElement>();
+        function readInput() {
+          if (!input) return;
+          let lines = input.value.split('\n');
+          if (options.get('trim')?.checked) lines = lines.map(line => line.trim());
+          if (options.get('unique')?.checked) {
+            const seen = new Set<string>();
+            lines = lines.filter(line => {
+              if (!line.trim()) { seen.clear(); return true; }
+              if (seen.has(line)) return false;
+              seen.add(line);
+              return true;
+            });
+          }
+          return lines.join('\n');
+        }
         if (installed.grants.includes('input.text')) {
           input = document.createElement('textarea');
           input.dataset.digest = digest;
@@ -166,15 +191,33 @@ async function render() {
           input.placeholder = offer.view?.placeholder ?? '本次运行的文本';
           input.setAttribute('aria-label', '本次运行的文本');
           card.append(input);
+          for (const name of offer.controls ?? []) {
+            const option = document.createElement('input');
+            option.type = 'checkbox';
+            option.dataset.option = digest + '-' + name;
+            option.checked = selected.has(option.dataset.option);
+            option.disabled = running;
+            options.set(name, option);
+            const label = document.createElement('label');
+            label.append(option, name === 'trim' ? '去掉行首尾空白' : '分组内去重');
+            card.append(label);
+          }
         }
-        if (!running) action(card, '运行', () => launch(installed.entry, input?.value));
+        if (!running) action(card, '运行', () => launch(installed.entry, readInput()));
         if (input && canBatch(installed.grants) && !running && (!batch || batch.results.length < batch.total)) {
           const hint = document.createElement('p');
           hint.textContent = batch ? '请重新输入相同的分组文本，从下一组继续。'
             : '用空行分隔，最多 16 组。分组运行会在本机保存进度和各组结果，结果可能包含输入内容。';
           card.append(hint);
-          action(card, batch ? '继续分组运行' : '分组运行', () => launch(installed.entry, input.value, { previous: batch }));
+          action(card, batch ? '继续分组运行' : '分组运行', () => launch(installed.entry, readInput(), { previous: batch }));
         }
+      }
+      if (!running && installed.grants.includes('vfs.app')) {
+        card.append(fileActions(id, async () => {
+          const latest = await installedApps();
+          return !runs.has(id) && !latest.revoked.includes(digest) && latest.apps.some(app =>
+            app.entry.manifestSha256 === digest && app.enabled && app.grants.includes('vfs.app'));
+        }, text => { notice.textContent = text; }));
       }
       if (batch) {
         const progress = document.createElement('p');
@@ -200,6 +243,14 @@ async function render() {
     cards.append(card);
   }
   element('apps').replaceChildren(cards);
+  if (owner && active) {
+    const card = document.getElementById(owner);
+    const next = Array.from(card?.querySelectorAll<HTMLElement>('textarea,button,input,select,summary') ?? []).find(node =>
+      node.tagName === active.tagName && node.dataset.option === active.dataset.option && node.textContent === active.textContent);
+    const focus = next ?? card?.querySelector<HTMLElement>('textarea,button') ?? element('refresh');
+    focus.focus({ preventScroll: true });
+    if (selection && focus instanceof HTMLTextAreaElement) focus.setSelectionRange(selection[0], selection[1]);
+  }
 }
 
 async function refresh() {
@@ -237,6 +288,7 @@ async function exportData() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+historyActions(text => { notice.textContent = text; });
 element('version').textContent = 'v' + chrome.runtime.getManifest().version + ' · Kernel API 1';
 const fail = (error: unknown) => { notice.textContent = message(error); };
 element('refresh').onclick = () => { void refresh().catch(fail); };

@@ -20,8 +20,9 @@ const host: Host = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? 'st
 type Requirements = {
   minimumHostVersion: string; runtime: string; hostApiVersion: number; capabilities: string[]; hosts: Host[];
 };
+export type TextControl = 'trim' | 'unique';
 type View = { version: 1; placeholder: string; rows: number };
-export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string; requirements?: Requirements; view?: View };
+export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string; requirements?: Requirements; view?: View; controls?: TextControl[] };
 export type Workspace = { kernelApi: 1; osApi: 1; title: string; apps: string[] };
 export type Catalog = { workspace?: Workspace; sequence: number; digest: string; expires: number; apps: Entry[]; revokedManifestDigests: string[] };
 export type Artifact = { entry: Entry; manifestText: string; source: string };
@@ -54,7 +55,7 @@ function capabilityIssue(capabilities: string[], minimumHostVersion: string, tar
     return 'input.text 需要声明最低宿主版本 v0.2.5 或更高。';
   }
   if (target === 'standalone') {
-    const missing = capabilities.filter(name => ['downloads.active', 'system.idle', 'system.displays', 'events.tabs', 'events.downloads'].includes(name));
+    const missing = capabilities.filter(name => ['downloads.active', 'system.idle', 'system.displays', 'events.tabs', 'events.downloads', 'events.navigation', 'events.network'].includes(name));
     if (missing.length) return '独立宿主不支持 ' + missing.join('、') + '。';
   }
 }
@@ -81,6 +82,8 @@ function isEntry(entry: any): entry is Entry {
     && typeof entry.description === 'string' && entry.description.length <= 240
     && typeof entry.manifestSha256 === 'string' && digestPattern.test(entry.manifestSha256)
     && (entry.requirements === undefined || isRequirements(entry.requirements))
+    && (entry.controls === undefined || (entry.view && Array.isArray(entry.controls) && entry.controls.length <= 2
+      && new Set(entry.controls).size === entry.controls.length && entry.controls.every(name => name === 'trim' || name === 'unique')))
     && (entry.view === undefined || (entry.view?.version === 1 && entry.requirements?.capabilities.includes('input.text')
       && Object.keys(entry.view).every(key => ['version', 'placeholder', 'rows'].includes(key))
       && typeof entry.view.placeholder === 'string' && !!entry.view.placeholder.trim() && entry.view.placeholder.length <= 120

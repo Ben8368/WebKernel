@@ -118,7 +118,7 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   await page.locator('summary').filter({ hasText: 'Chrome 120+' }).click();
   await page.getByRole('row').filter({ hasText: 'system.cpu' }).filter({ hasText: '已授权' }).waitFor();
   await page.getByRole('row').filter({ hasText: 'system.display' }).filter({ hasText: '未声明' }).waitFor();
-  await page.locator('summary').click();
+  await page.locator('summary').filter({ hasText: 'Chrome 120+' }).click();
   for (const [name, capability] of legacy) {
     await page.getByRole('article').filter({ hasText: name }).getByRole('button', { name: '安装 ' + version }).click();
     await page.locator('#notice').filter({ hasText: capability }).waitFor();
@@ -142,6 +142,16 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
     assert.equal(await card.getByRole('textbox').getAttribute('placeholder'), bundle.entry.view.placeholder);
     assert.equal(await card.getByRole('textbox').getAttribute('rows'), String(bundle.entry.view.rows));
   }
+  if (bundle.entry.controls) {
+    await card.getByLabel('去掉行首尾空白').check();
+    await card.getByLabel('分组内去重').check();
+    await card.getByRole('textbox').fill('广州\n 广州 ');
+    await card.getByRole('button', { name: '运行', exact: true }).click();
+    await card.getByText(/非空地点 1 个/).waitFor();
+    assert.equal(await card.getByRole('textbox').inputValue(), '广州\n 广州 ');
+    await card.getByLabel('分组内去重').uncheck();
+    await card.getByLabel('去掉行首尾空白').uncheck();
+  }
   if (modern) await card.getByRole('textbox').fill('北京\n上海\n 北京 \n' + '长'.repeat(301));
   await card.getByRole('button', { name: '运行', exact: true }).click();
   await card.getByText(modern ? /可用地点 2 个/ : /安全能力概览/).waitFor();
@@ -160,8 +170,22 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
     }
     await card.getByText('分组进度 · 1/2').waitFor();
     assert.equal(catalogReads, startCount + 1);
+    const cdp = await context.newCDPSession(page);
+    let status;
+    cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      status = versions.find(item => item.scriptURL === worker.url()) ?? status;
+    });
+    await cdp.send('ServiceWorker.enable');
+    for (let n = 0; n < 50 && !status; n++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(status?.runningStatus, 'running');
+    await cdp.send('ServiceWorker.stopWorker', { versionId: status.versionId });
+    for (let n = 0; n < 50 && status.runningStatus !== 'stopped'; n++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(status.runningStatus, 'stopped');
+    await cdp.detach();
     await button('继续处理').click();
-    await card.getByText('分组进度 · 2/2').waitFor();
+    await card.getByText('分组进度 · 2/2').waitFor().catch(async error => {
+      throw new Error(await page.locator('#notice').innerText(), {cause: error});
+    });
     assert.equal(catalogReads, startCount + 2);
     await button('清除分组记录').click();
     await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
@@ -190,6 +214,37 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   await page.reload();
   await files.getByRole('button', { name: '运行', exact: true }).click();
   await files.getByText(/db\/1 已保存[\s\S]*opfs\/2 已保存/).waitFor();
+  await files.getByText('应用文件').click();
+  await files.getByLabel('持久文件位置').selectOption('opfs/2');
+  await files.locator('input[type=file]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('授权文本') });
+  page.once('dialog', dialog => dialog.accept());
+  await button('导入文件').click();
+  await page.getByText('已导入 opfs/2').waitFor();
+  const [note] = await Promise.all([page.waitForEvent('download'), button('下载文本').click()]);
+  assert.equal(await readFile(await note.path(), 'utf8'), '授权文本');
+  page.once('dialog', dialog => dialog.accept());
+  await button('删除文件').click();
+  await page.getByText('已删除 opfs/2').waitFor();
+  await button('下载文本').click();
+  await page.getByText('此位置没有文件。').waitFor();
+  const quota = await context.newCDPSession(page);
+  const origin = await page.evaluate(() => location.origin);
+  try {
+    await quota.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+    const error = await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      try {
+        const file = await root.getFileHandle('quota-test', { create: true });
+        const writer = await file.createWritable();
+        await writer.write(new Uint8Array(65536));
+        await writer.close();
+      } catch (error) { return error.name; }
+    });
+    assert.equal(error, 'QuotaExceededError');
+  } finally {
+    await quota.send('Storage.overrideQuotaForOrigin', { origin });
+    await quota.detach();
+  }
   await files.getByRole('button', { name: '卸载' }).click();
   await files.getByRole('button', { name: '安装 ' + version }).waitFor();
   index = undefined;
@@ -206,6 +261,23 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
     await button('清除分组记录').click();
     await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
   }
+  await page.getByText('历史记录', {exact:true}).click();
+  const archive = { name: 'history.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([
+    { id, version, grants: ['untrusted'], enabled: true, result: '只读测试' },
+    { id, version, result: '冲突内容' }
+  ])) };
+  await page.locator('#archive').setInputFiles(archive);
+  await page.locator('#preview').filter({hasText: '新增 1，重复 0，冲突 1'}).waitFor();
+  assert.equal(await page.locator('#history').textContent(), '');
+  await button('确认导入').click();
+  await page.locator('#history').filter({hasText: '只读测试'}).waitFor();
+  await page.locator('#archive').setInputFiles(archive);
+  await page.locator('#preview').filter({hasText: '新增 0，重复 1，冲突 1'}).waitFor();
+  assert.ok(await button('确认导入').isDisabled());
+  page.once('dialog', dialog => dialog.accept());
+  await button('撤销上次导入').click();
+  await page.getByText('已撤销上次导入。').waitFor();
+  assert.equal(await page.locator('#history').textContent(), '');
   index = signAppDocument({ ...catalog, sequence: 2, workspace: { ...catalog.workspace, apps: [] },
     apps: [], revokedManifestDigests: [manifestSha256] }, privateKey);
   await button('刷新签名目录').click();

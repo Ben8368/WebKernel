@@ -28,15 +28,17 @@ const checks: Record<'preference' | 'ok' | 'count' | 'idle' | 'platform' | 'dige
   handle: (v: string) => short(v) && v.length === 36,
   records: (v: unknown) => v === sample,
   events: (v: unknown) => Array.isArray(v) && v.length <= 2 && v.every(item =>
-    ['activated', 'removed', 'created'].includes(item.type) && Number.isInteger(item.count) && item.count >= 1 && item.count <= 255),
+    ['activated', 'removed', 'created', 'navigation', 'completed'].includes(item.type) && Number.isInteger(item.count) && item.count >= 1 && item.count <= 255),
 };
 
 class Session {
   private handles = new Map<string, typeof sample>();
   closed = false;
   readonly files: AppFiles;
-  readonly events = new EventSubscriptions();
-  constructor(readonly input: string, id = '', readonly current: () => Promise<boolean> = async () => false) {
+  readonly events: EventSubscriptions;
+  constructor(readonly input: string, id = '', readonly current: () => Promise<boolean> = async () => false,
+    target?: ConstructorParameters<typeof EventSubscriptions>[0]) {
+    this.events = new EventSubscriptions(target);
     this.files = new AppFiles(id);
   }
   open() {
@@ -86,8 +88,9 @@ const methods = new Map<string, Definition>([
   ['sample.close', { local: true, capability: 'sample.records', input: 'handle', output: 'ok', run: (_, h, s) => s.release(h) }],
 ]);
 
-for (const topic of ['tabs', 'downloads'] as const) {
-  const common = { capability: 'events.' + topic, permission: topic };
+for (const topic of ['tabs', 'downloads', 'navigation', 'network'] as const) {
+  const permission = { tabs: 'tabs', downloads: 'downloads', navigation: 'webNavigation', network: 'webRequest' } as const;
+  const common = { capability: 'events.' + topic, permission: permission[topic] };
   methods.set(common.capability + '.open', { ...common, input: 'none', output: 'handle', run: (_, __, s) => s.events.open(topic) });
   methods.set(common.capability + '.read', { ...common, input: 'handle', output: 'events', run: (_, h, s) => s.events.take(topic, h) });
   methods.set(common.capability + '.close', { ...common, input: 'handle', output: 'ok', run: (_, h, s) => s.events.release(topic, h) });
@@ -98,6 +101,7 @@ export const syscalls = [...methods].map(([method, { capability, permission, inp
 
 export const registryLabels = {
   'vfs.app': '读写本应用的本地文件和临时文件（卸载后保留持久文件）',
+  'events.navigation': '统计所选文档的同页导航次数', 'events.network': '统计所选文档的同源请求完成次数',
   'events.tabs': '统计标签页切换和关闭次数', 'events.downloads': '统计本扩展发起的下载次数',
   'storage.app': '读写本应用的偏好值', 'system.memory': '读取可用内存（MiB）',
   'system.platform': '读取操作系统和处理器架构', 'system.cpu': '读取逻辑处理器数量',
@@ -135,8 +139,9 @@ function checked(handler: Definition, value: unknown, version?: number) {
   return version === 1 ? { value: { [handler.output]: value } } : { value };
 }
 
-export function createSyscalls(id: string, declared: readonly string[], current: () => Promise<boolean>, input = '') {
-  const session = new Session(input, id, current);
+export function createSyscalls(id: string, declared: readonly string[], current: () => Promise<boolean>, input = '',
+  target?: ConstructorParameters<typeof EventSubscriptions>[0]) {
+  const session = new Session(input, id, current, target);
   const key = preferenceKey(id);
   return {
     close() { session.close(); },

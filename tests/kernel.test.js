@@ -81,12 +81,57 @@ test('下载事件按扩展过滤，计数有界，撤权不再投递，退出�
   assert.equal(receive, undefined);
 });
 
+test('站点事件按实例、主文档与来源过滤，导航或撤权清除计数与监听', async t => {
+  function event() {
+    const listeners = new Set();
+    return { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn),
+      emit: data => [...listeners].forEach(fn => fn(data)), listeners };
+  }
+  const origin = 'https://example.test';
+  const target = { origin, tabId: 5, documentId: 'current' };
+  const detail = { ...target, frameId: 0, url: origin + '/private', initiator: origin };
+  const committed = event(), history = event(), completed = event(), removed = event();
+  globalThis.chrome = {
+    permissions: { contains: async () => true, onRemoved: removed }, tabs: { onRemoved: event() },
+    webNavigation: { onCommitted: committed, onHistoryStateUpdated: history, onReferenceFragmentUpdated: event(),
+      getFrame: async () => detail }, webRequest: { onCompleted: completed },
+  };
+  t.after(() => delete globalThis.chrome);
+  const session = createSyscalls('demo', ['events.navigation', 'events.network'], async () => true, '', target);
+  const other = createSyscalls('other', ['events.network'], async () => true);
+  const call = (method, input = {}, client = session) => client.invoke({ version: 1, method: 'events.' + method, input });
+  assert.ok((await call('network.open', {}, other)).error);
+  const net = (await call('network.open')).value;
+  const nav = (await call('navigation.open')).value;
+  for (const patch of [{ tabId: 6 }, { frameId: 1 }, { documentId: 'old' }, { url: origin + '.evil/' }, { initiator: '' }]) {
+    completed.emit({ ...detail, ...patch });
+  }
+  completed.emit(detail);
+  history.emit(detail);
+  assert.ok((await call('network.read', net, other)).error);
+  assert.deepEqual((await call('network.read', net)).value.events, [{type: 'completed', count: 1}]);
+  assert.deepEqual((await call('navigation.read', nav)).value.events, [{type: 'navigation', count: 1}]);
+  completed.emit(detail);
+  committed.emit({ ...detail, documentId: 'next' });
+  assert.ok((await call('network.read', net)).error);
+  assert.equal(completed.listeners.size, 0);
+  const next = (await call('navigation.open')).value;
+  removed.emit({ origins: [origin + '/*'] });
+  assert.ok((await call('navigation.read', next)).error);
+  assert.equal(history.listeners.size, 0);
+  session.close();
+  other.close();
+});
+
 test('HAL 矩阵覆盖清单权限并区分接口存在、声明和授权，不执行被探测的方法', async () => {
   const manifest = JSON.parse(await readFile('extension/manifest.json'));
   const browser = { runtime: { getManifest: () => manifest, getPlatformInfo: async () => ({ os: 'win' }) },
     permissions: { getAll: async () => ({ permissions: ['storage'] }) }, idle: { queryState: assert.fail } };
   const rows = await capabilityMatrix(browser);
-  assert.deepEqual(rows.flatMap(row => row.permission ? [row.permission] : []).sort(),
+  const disabled = rows.filter(row => ['debugger', 'nativeMessaging'].includes(row.permission));
+  assert.equal(disabled.length, 2);
+  assert.ok(disabled.every(row => row.declaration === 'absent' && !row.granted));
+  assert.deepEqual(rows.filter(row => !disabled.includes(row)).flatMap(row => row.permission ? [row.permission] : []).sort(),
     [...manifest.permissions, ...manifest.optional_permissions].sort());
   assert.ok(rows.every(row => row.minimumChrome === '120' && row.platform === 'win'));
   const idle = rows.find(row => row.api === 'idle');
