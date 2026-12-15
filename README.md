@@ -4,7 +4,15 @@ WebOS 是 Chrome MV3 浏览器扩展，提供独立工作台、Dock、应用窗�
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
-## 架构
+## 独立宿主
+
+只检出本仓库即可运行 `npm ci`、`npm run test:kernel` 和 `npm run build:kernel`。加载 `dist/WebKernel`，从扩展图标打开运行环境。开发构建若未配置 `CORE_APP_PUBLIC_KEY_B64`，只提供本地管理与诊断。宿主不需要 WebOS 源码或组装缓存，运行时只接受带有兼容 `workspace` 字段的签名目录。未提供签名工作台时，仍可停用、卸载和导出本地应用数据。
+
+独立发行使用与 package.json 对应的稳定标签 `kernel-v<版本>`，由 release.yml 单独构建 `WebKernel-v<版本>.zip` 及二进制 `.zip.sig`。配置独立的 RSA 公钥变量 `KERNEL_EXTENSION_PUBLIC_KEY_B64`，不得复用完整工作台的扩展 ID。沿用应用验签变量和 release 环境的 ZIP 签名密钥。使用可信渠道取得的发布签名公钥运行 `openssl dgst -sha256 -verify build-public.pem -signature WebKernel-v<版本>.zip.sig WebKernel-v<版本>.zip`。发布时不要将独立宿主设为完整工作台的最新版本。独立宿主不登记 Core 租期，不加载产品驱动，没有网页脚本注入权限。
+
+独立工作台只接收沙箱应用。签名目录的 `workspace` 声明 Kernel API 1、OS API 1、名称和应用 ID 列表。新能力 `input.text` 仅在声明和授权都成立时读取本次手动输入。目录更新会使旧运行会话失效。工作台不会把原始输入写入安装记录，导出结果可能包含由应用生成的摘要。
+
+## 完整 WebOS 兼容构建
 
 本仓库提供 MV3 宿主、权限、IPC、任务调度、包验证和运行时。React 工作台及所有业务实现在 WebOS。点击扩展图标打开或聚焦工作台，右侧面板通过 SDK 查看系统资源、内核调度和扩展更新。见[内核说明](extension/README.md)。
 
@@ -14,7 +22,7 @@ AutoOAI、文件管理和下载的源码由 WebOS 管理，WebKernel 构建时�
 
 ## 安装
 
-1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases/latest)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
+1. 在 [WebOS 正式发布页](https://github.com/Ben8368/WebKernel/releases)下载 `WebOS-v<版本>.zip`，解压到固定目录。选择 ZIP 中的 `WebOS/` 文件夹。
 2. 在 Chrome 120 或更高版本打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 3. 固定「WebOS」，点击扩展图标打开独立工作台。
 

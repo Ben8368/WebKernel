@@ -6,6 +6,7 @@ export type Capability = string;
 
 export const capabilityLabels: Record<Capability, string> = {
   ...registryLabels,
+  'input.text': '读取本次运行手动输入的文本（最多 32,768 字符）',
   'sample.read': '读取内置的合成测试数据',
   ...Object.assign({}, ...bindings.map(rule => 'labels' in rule ? rule.labels : {})),
   'host.capabilities': '查看浏览器适配层支持的功能',
@@ -19,10 +20,14 @@ export function requireAppGrants(declared: readonly Capability[], grants: readon
 const sample = [{ name: '测试记录 A', count: 3 }, { name: '测试记录 B', count: 2 }];
 const denied = { error: 'permission-denied' } as const;
 
-export function createSandboxCapabilities(declared: readonly Capability[]) {
+export function createSandboxCapabilities(declared: readonly Capability[], input = '') {
   const resources = new Set<string>();
   let closed = false;
   const sandboxMethods = {
+    'input.text': {
+      capability: 'input.text',
+      run: (args: unknown) => args === undefined && typeof input === 'string' && input.length <= 32768 ? { value: input } : denied,
+    },
     'sample.read': { capability: 'sample.read', run: (args: unknown) => args === undefined ? { value: sample } : denied },
     'host.capabilities': {
       capability: 'host.capabilities',

@@ -65,5 +65,6 @@ jobs:
           node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
           CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
           export CHROMIUM_EXECUTABLE
+          CORE_WORKSPACE=core node --test tests/standalone-browser.mjs
           CORE_WORKSPACE=core node --test tests/app-catalog-browser.mjs
           CORE_WORKSPACE=core node --test tests/location-app-browser.mjs

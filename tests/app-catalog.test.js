@@ -240,3 +240,26 @@ test('resource handles are bound to one sandbox run and its current grants', () 
   assert.ok(second.invoke('sample.open', undefined, capabilities).value);
   assert.deepEqual(first.invoke('sample.get', other, capabilities), denied);
 });
+
+test('签名工作台拒绝未知 API、重复或未列出的入口，手动输入受授权和会话限制', async t => {
+  globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
+  t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
+  const entry = { id: 'test', title: '示例', description: '', version: '1.0.0', manifestSha256: 'a'.repeat(64) };
+  const workspace = { kernelApi: 1, osApi: 1, title: '工作台', apps: ['test'] };
+  const index = { type: 'app-catalog', schemaVersion: 1, sequence: 1, issuedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(), apps: [entry], revokedManifestDigests: [], workspace };
+  assert.deepEqual((await verifyCatalog(envelope(index))).workspace, workspace);
+  for (const patch of [{ kernelApi: 2 }, { osApi: 0 }, { apps: ['test', 'test'] }, { apps: ['missing'] }, { title: '' }]) {
+    await assert.rejects(verifyCatalog(envelope({ ...index, workspace: { ...workspace, ...patch } })), /工作台入口/);
+  }
+  await assert.rejects(verifyCatalog(envelope({ ...index, revokedManifestDigests: [entry.manifestSha256] })), /工作台入口/);
+  const grants = ['input.text'];
+  const call = (session, allowed = grants) => session.invoke('input.text', undefined, allowed);
+  const session = createSandboxCapabilities(grants, '本次输入');
+  assert.deepEqual(call(session), { value: '本次输入' });
+  assert.ok(call(session, []).error);
+  assert.ok(call(createSandboxCapabilities([], '内容')).error);
+  assert.ok(call(createSandboxCapabilities(grants, 'a'.repeat(32769))).error);
+  session.close();
+  assert.ok(call(session).error);
+});

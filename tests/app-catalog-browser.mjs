@@ -143,6 +143,34 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     assert.equal(positions[rows].y, positions[0].y);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+  const gear = page.getByRole('navigation', { name: '桌面导航' }).getByRole('button', { name: '设置', exact: true });
+  if (await gear.isEnabled()) {
+    await gear.press('Enter');
+    const settings = page.getByRole('region', { name: '系统设置', exact: true });
+    const tabs = settings.locator('.system-settings-nav-item');
+    await tabs.first().waitFor();
+    assert.equal(await tabs.count(), 14);
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      assert.equal(await settings.locator('h1').innerText(), await tab.innerText());
+    }
+    await settings.getByText('更新和还原', { exact: true }).click();
+    await settings.getByText(extensionVersion, { exact: true }).waitFor();
+    await settings.locator('button').filter({ hasText: '安全性' }).click();
+    const corner = await settings.locator('.mt-resize-se').boundingBox();
+    await page.mouse.move(corner.x + 3, corner.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(corner.x - 210, corner.y + 3, { steps: 8 });
+    await page.mouse.up();
+    const metrics = settings.locator('.system-settings-rows--metrics .system-settings-row');
+    assert.equal(await metrics.count(), 3);
+    assert.ok(await metrics.evaluateAll(rows => rows.every(row =>
+      row.querySelector('.system-settings-row-value').getBoundingClientRect().bottom <=
+        row.querySelector('strong').getBoundingClientRect().top)));
+    await page.keyboard.press('Alt+Shift+w');
+    await settings.waitFor({ state: 'hidden' });
+    assert.ok(await gear.evaluate(element => element === document.activeElement));
+  }
   for (const title of ['应用中心']) {
     await desktop.getByRole('button', { name: title, exact: true }).click();
     const window = page.getByRole('region', { name: title, exact: true });
@@ -151,6 +179,12 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
   }
   await page.locator('#desktop-app-center').click();
   const button = name => page.getByRole('button', { name, exact: true });
+  // 兼容旧版短标签和新版包含应用名称的标签，卡片操作始终限定在目标应用内。
+  const install = (scope, title) => scope.getByRole('button', { name: '安装' + title, exact: true })
+    .or(scope.getByRole('button', { name: '安装', exact: true }));
+  const sampleCard = page.locator('.signed-app-card').filter({ has: button('查看安全中心详情') });
+  const upgrade = version => sampleCard.getByRole('button', { name: '更新安全中心至 ' + version, exact: true })
+    .or(sampleCard.getByRole('button', { name: '更新至 ' + version, exact: true }));
   const visible = text => page.getByText(text, { exact: true }).waitFor();
   const refresh = () => button('刷新目录').click();
   async function assertLocal(version) {
@@ -160,7 +194,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
 
   try {
     await visible('应用签名验证失败。');
-    assert.equal(await button('安装').count(), 0);
+    assert.equal(await page.getByRole('button', { name: /^安装/ }).count(), 0);
     index = initialCatalog;
     await refresh();
     await button('查看安全中心详情').click();
@@ -183,7 +217,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await button('查看安全中心详情').click();
     await visible('应用介绍');
     await button('返回应用列表').click();
-    await button('安装').press('Enter');
+    await install(sampleCard, '安全中心').press('Enter');
     const initialConsent = page.getByRole('alertdialog');
     await initialConsent.waitFor();
     await initialConsent.getByRole('button', { name: '授权并安装', exact: true }).waitFor();
@@ -191,9 +225,9 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     assert.equal(await button('拒绝授权').evaluate(element => element === document.activeElement), true);
     await button('拒绝授权').press('Enter');
     await visible('已拒绝授权，安装已取消。');
-    assert.equal(await button('安装').evaluate(element => element === document.activeElement), true);
+    assert.equal(await install(sampleCard, '安全中心').evaluate(element => element === document.activeElement), true);
     await assertLocal(null);
-    await button('安装').click();
+    await install(sampleCard, '安全中心').click();
     await button('授权并安装').click();
     await button('运行').click();
     await visible('安全能力概览');
@@ -205,11 +239,11 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const updatedPath = `${repo}app-${updated.id}-v${updated.version}/app.js`;
     assets.set(updatedPath, Buffer.alloc(updatedSource.length, 32));
     await refresh();
-    await button('更新至 1.2.0').click();
+    await upgrade('1.2.0').click();
     await visible('应用脚本的大小或 SHA-256 校验失败。');
     await assertLocal('1.1.0');
     assets.set(updatedPath, updatedSource);
-    await button('更新至 1.2.0').click();
+    await upgrade('1.2.0').click();
     const consent = page.getByRole('alertdialog');
     await consent.waitFor();
     index = publish(3, updated, [updated.manifestSha256]);
@@ -218,7 +252,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const approved = version('1.2.1', updatedSource);
     index = publish(4, approved, [updated.manifestSha256]);
     await refresh();
-    await button('更新至 1.2.1').click();
+    await upgrade('1.2.1').click();
     await button('授权并安装').click();
     await button('运行').click();
     await visible('更新后的安全能力概览');
@@ -245,7 +279,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const revocations = [...firstRevocation, denied.manifestSha256];
     index = publish(5, denied, firstRevocation);
     await refresh();
-    await button('更新至 1.3.0').click();
+    await upgrade('1.3.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('读取测试数据的权限已拒绝。');
@@ -266,7 +300,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     };`), []);
     index = publish(7, isolationProbe, revocations);
     await refresh();
-    await button('更新至 1.4.0').click();
+    await upgrade('1.4.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('沙箱隔离验证通过');
@@ -275,7 +309,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const sparse = version('1.5.0', Buffer.from("self.onmessage = () => self.postMessage({type: 'result', title: '空槽', rows: Array(1)});"), []);
     index = publish(8, sparse, revocations);
     await refresh();
-    await button('更新至 1.5.0').click();
+    await upgrade('1.5.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await visible('应用返回了无效的测试结果。');
@@ -283,7 +317,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const loop = version('1.6.0', Buffer.from('self.onmessage = () => { while (true) {} };'), []);
     index = publish(9, loop, revocations);
     await refresh();
-    await button('更新至 1.6.0').click();
+    await upgrade('1.6.0').click();
     await button('确认安装').click();
     await button('运行').click();
     await button('刷新目录').click({ timeout: 3000 });
@@ -309,7 +343,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     }, rotation.privateKey);
     await page.locator('.signed-app-center').getByRole('button', { name: '全部应用', exact: true }).click();
     await refresh();
-    await button('安装').click();
+    await install(sampleCard, '安全中心').click();
     await button('授权并安装').click();
     await button('运行').click();
     await visible('安全能力概览');
@@ -343,7 +377,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await refresh();
     for (const [id, title] of [['xhs-adapter', '小红书'], ['doubao-adapter', '豆包']]) {
       const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
-      await card.getByRole('button', { name: '安装', exact: true }).click();
+      await install(card, title).click();
       await button('确认安装').click();
       await card.getByText('已安装 1.0.0 · 已启用', { exact: true }).waitFor();
     }
@@ -351,7 +385,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
       const shortcut = page.locator('#desktop-' + id);
       assert.equal(await shortcut.count(), 0);
-      await card.getByRole('button', { name: '安装', exact: true }).click();
+      await install(card, title).click();
       await button(confirmation).click();
       await shortcut.click();
       const window = page.getByRole('region', { name: title, exact: true });
@@ -402,7 +436,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       await refresh();
       const card = entry => page.locator('.signed-app-card').filter({ has: page.getByText(entry.title, { exact: true }) });
       for (const entry of [waiting, summary]) {
-        await card(entry).getByRole('button', { name: '安装', exact: true }).click();
+        await install(card(entry), entry.title).click();
         await button(entry === waiting ? '确认安装' : '授权并安装').click();
         await card(entry).getByRole('button', { name: '运行', exact: true }).waitFor();
       }
@@ -414,6 +448,22 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       await visible('应用运行已停止。');
       await visible('并行读取成功');
       assert.equal(await page.locator('iframe[title="应用沙箱"]').count(), 0);
+    }
+    const portable = packages.find(pkg => pkg.entry.id === 'place-list');
+    if (portable) {
+      for (const file of ['app-manifest.json', 'app.js']) {
+        assets.set(`${repo}${portable.tag}/${file}`, await readFile(join(generated, portable.tag, file)));
+      }
+      index = signAppDocument({
+        ...initialDocument, sequence: 13, apps: [portable.entry], revokedManifestDigests: revocations,
+      }, rotation.privateKey);
+      await refresh();
+      await button('安装地点清单预检').click();
+      await button('授权并安装').click();
+      await button('输入文本').click();
+      await page.getByRole('textbox', { name: '本次运行的文本' }).fill('北京\n上海\n 北京 ');
+      await button('运行').click();
+      await visible('可用地点 2 个');
     }
   } catch (error) {
     t.diagnostic(JSON.stringify(browserErrors));

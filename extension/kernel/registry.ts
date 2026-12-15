@@ -39,8 +39,10 @@ export const registryLabels = {
   'system.idle': '读取浏览器空闲状态', 'crypto.sha256': '计算短文本摘要',
 };
 
+export function preferenceKey(id: string) { return `kernel:app:${id}:preference`; }
+
 export function bindCapabilities(id: string, declared: readonly string[], current: () => Promise<boolean>) {
-  const key = `kernel:app:${id}:preference`;
+  const key = preferenceKey(id);
   const denied = { error: 'permission-denied' } as const;
   return async (method: string, arg?: string) => {
     const handler = methods.get(method);

@@ -6,6 +6,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:kernel": "node scripts/build-kernel.mjs",
+    "test:kernel": "tsc -p tsconfig.kernel.json && node --import tsx --test tests/kernel.test.js tests/power.test.js tests/standalone.test.mjs",
+    "package:kernel": "node scripts/build-kernel.mjs --release",
     "build": "node scripts/build.mjs",
     "package": "node scripts/build.mjs --release && node scripts/package.mjs",
     "test": "node --import tsx --test tests/*.test.js .product/tests/*.test.js",

@@ -15,7 +15,8 @@ const lifetime = 30 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
 export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string };
-export type Catalog = { sequence: number; digest: string; expires: number; apps: Entry[]; revokedManifestDigests: string[] };
+export type Workspace = { kernelApi: 1; osApi: 1; title: string; apps: string[] };
+export type Catalog = { workspace?: Workspace; sequence: number; digest: string; expires: number; apps: Entry[]; revokedManifestDigests: string[] };
 export type Artifact = { entry: Entry; manifestText: string; source: string };
 
 async function signedBody(text: string, type: 'app-catalog' | 'app-package') {
@@ -55,7 +56,18 @@ export async function verifyCatalog(text: string, now = Date.now()): Promise<Cat
     || revokedManifestDigests.some(value => typeof value !== 'string' || !digestPattern.test(value))) {
     throw new Error('应用目录字段无效。');
   }
-  return { sequence, digest, expires, apps: apps.filter(entry => !revokedManifestDigests.includes(entry.manifestSha256)), revokedManifestDigests };
+  const visible = apps.filter(entry => !revokedManifestDigests.includes(entry.manifestSha256));
+  const { workspace } = document;
+  if (workspace !== undefined) {
+    const ids = new Set(visible.map(entry => entry.id));
+    if (workspace?.kernelApi !== 1 || workspace.osApi !== 1 || typeof workspace.title !== 'string'
+      || !workspace.title.trim() || workspace.title.length > 80 || !Array.isArray(workspace.apps)
+      || workspace.apps.length > ids.size || new Set(workspace.apps).size !== workspace.apps.length
+      || workspace.apps.some(id => !ids.has(id))) {
+      throw new PlatformError('HOST_INCOMPATIBLE', '工作台入口或 API 版本无效。');
+    }
+  }
+  return { sequence, digest, expires, apps: visible, revokedManifestDigests, ...(workspace && { workspace }) };
 }
 
 export async function fetchCatalog() {

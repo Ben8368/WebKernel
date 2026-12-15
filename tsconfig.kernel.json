@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@product/bindings": ["./extension/standalone/bindings"] }
+  },
+  "include": ["extension/standalone/**/*.ts", "extension/app-catalog/sandbox-page.ts"]
+}

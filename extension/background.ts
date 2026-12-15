@@ -57,5 +57,5 @@ chrome.tabs.onRemoved.addListener(tabId => {
 
 chrome.action.onClicked.addListener(() => {
   navigator.locks.request('webkernel-open-workspace', openWorkspace)
-    .catch(error => console.warn('无法打开 WebOS 工作台', error))
+    .catch(error => console.warn('无法打开工作台', error))
 })

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WebKernel · 应用运行环境</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script type="module" src="workspace.js"></script>
+</head>
+<body>
+  <main>
+    <header><strong>WebKernel</strong><span id="version"></span><button id="export">导出本地数据</button></header>
+    <h1 id="title">应用运行环境</h1>
+    <p id="diagnostics"></p>
+    <div class="bar"><button id="refresh">刷新签名目录</button><span role="status" id="notice"></span></div>
+    <section id="apps" aria-label="签名应用"></section>
+    <dialog aria-labelledby="name">
+      <h2 id="name"></h2><p id="permissions"></p>
+      <form method="dialog"><button value="cancel" autofocus>取消</button><button value="accept">确认安装</button></form>
+    </dialog>
+  </main>
+</body>
+</html>

@@ -18,7 +18,7 @@ export function resolveRuntime(id: string, version: string, runtime: unknown, ap
   const rule = profiles.get(id);
   const name = runtime === undefined ? (api === 1 ? 'javascript' : api === 2 ? 'workflow' : undefined) : runtime;
   if (name === 'javascript') {
-    const allowed = api === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records', ...Object.keys(registryLabels)];
+    const allowed = api === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records', 'input.text', ...Object.keys(registryLabels)];
     if ((rule && rule.runtime !== name) || (api !== 1 && api !== 3) || file !== 'app.js'
       || !Array.isArray(capabilities) || capabilities.some(c => !allowed.includes(c))
       || new Set(capabilities).size !== capabilities.length || !same(dependencies, [])) return;

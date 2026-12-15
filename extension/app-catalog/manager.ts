@@ -4,7 +4,9 @@ import { fetchArtifact, fetchCatalog, verifyArtifact, type Artifact, type Catalo
 
 export type InstalledApp = Artifact & { enabled: boolean; grants: Capability[] };
 export type InstalledSnapshot = { apps: InstalledApp[]; sequence: number; digest: string; revoked: string[] };
-export const appStorageKey = 'autoOaiAppCatalogV1';
+declare const __STANDALONE__: boolean;
+const standalone = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__;
+export const appStorageKey = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? 'kernel:catalog:v1' : 'autoOaiAppCatalogV1';
 
 export async function installedApps(): Promise<InstalledSnapshot> {
   const result = await chrome.storage.local.get(appStorageKey);
@@ -63,7 +65,7 @@ export async function installApp(candidate: InstallCandidate, granted: Capabilit
     assertCatalogAdvance(state, catalog);
     const { id, manifestSha256 } = artifact.entry;
     const entry = catalog.apps.find(item => item.id === id && item.manifestSha256 === manifestSha256);
-    if (!entry || state.revoked.includes(manifestSha256)) {
+    if (!entry || state.revoked.includes(manifestSha256) || standalone && !catalog.workspace?.apps.includes(id)) {
       throw new PlatformError('APP_UNAVAILABLE', '应用目录已变化，请刷新后再安装。');
     }
     const previous = state.apps.find(app => app.entry.id === id);
@@ -102,6 +104,10 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
     if (!installed?.enabled || !artifact || artifact.entry.id !== id || state.revoked.includes(artifact.entry.manifestSha256)) {
       throw new PlatformError('APP_UNAVAILABLE', '应用已停用、卸载或撤销。');
     }
+    if (standalone && (!catalog.workspace?.apps.includes(id)
+      || !catalog.apps.some(entry => entry.id === id && entry.manifestSha256 === artifact.entry.manifestSha256))) {
+      throw new PlatformError('APP_UNAVAILABLE', '工作台入口已更新，请刷新目录。');
+    }
     const verified = await verifyArtifact(artifact, hostVersion());
     if (verified.executable.runtime === 'workflow') {
       const missing = verified.executable.dependencies.filter(dependency => {
@@ -112,6 +118,6 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
     }
     if (catalog.expires <= Date.now()) throw new PlatformError('CATALOG_EXPIRED', '应用目录已过期。');
     requireAppGrants(verified.capabilities, installed.grants);
-    return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires };
+    return { app: { ...artifact, enabled: true, grants: installed.grants }, ...verified, expires: catalog.expires, catalogDigest: standalone ? catalog.digest : undefined };
   });
 }

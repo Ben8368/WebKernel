@@ -8,18 +8,18 @@ export type { SampleResult } from './sandbox-messages';
 const stopError = () => new Error('应用运行已停止。');
 
 export async function runSandboxApp(
-  { app, capabilities, executable, expires }: Awaited<ReturnType<typeof authorizeLaunch>>, signal: AbortSignal,
+  { app, capabilities, executable, expires, catalogDigest, input }: Awaited<ReturnType<typeof authorizeLaunch>> & { input?: string }, signal: AbortSignal,
 ): Promise<SampleResult> {
   if (executable.runtime !== 'javascript') throw new Error('此应用需要工作流运行时。');
   const { source } = executable;
   const deadline = Math.min(expires, Date.now() + 5000);
   const id = app.entry.id;
   signal.throwIfAborted();
-  const session = createSandboxCapabilities(capabilities);
+  const session = createSandboxCapabilities(capabilities, input);
 
   function current(state: InstalledSnapshot | undefined) {
     const installed = state?.apps.find(item => item.entry.id === id);
-    return installed?.enabled && installed.entry.manifestSha256 === app.entry.manifestSha256
+    return (!catalogDigest || state?.digest === catalogDigest) && installed?.enabled && installed.entry.manifestSha256 === app.entry.manifestSha256
       && !state.revoked.includes(app.entry.manifestSha256)
       && capabilities.every(capability => installed.grants.includes(capability)) ? installed : undefined;
   }
