@@ -312,6 +312,17 @@ test('租约有上限且异常时释放，剪贴板复用离屏文档且不打�
   await assert.rejects(withLease('x', async () => { throw Error('中断'); }));
   assert.equal(powerStatus().leases, 0);
   const events = [];
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    locks: { request: async (name, callback) => {
+      assert.equal(name, 'webkernel-offscreen');
+      return callback();
+    } },
+  } });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
   globalThis.chrome = { permissions: { contains: async () => true },
     runtime: { ContextType: {}, getURL: x => x, getContexts: async () => events.length ? [{}] : [], sendMessage: async ({ id, text }) => ({ id, ok: !!text }) },
     offscreen: { Reason: {}, createDocument: async () => events.push('create'), closeDocument: async () => events.push('close') } };
