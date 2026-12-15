@@ -13,19 +13,27 @@ function same(values: unknown, expected: string[]) {
     && values.every(value => typeof value === 'string' && expected.includes(value));
 }
 
+export function supportsRuntime(id: string, name: unknown, api: unknown, capabilities: unknown) {
+  const rule = profiles.get(id);
+  if (name === 'javascript') {
+    const allowed = api === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records', 'input.text', ...Object.keys(registryLabels)];
+    return (!rule || rule.runtime === name) && (api === 1 || api === 3)
+      && Array.isArray(capabilities) && capabilities.every(c => allowed.includes(c))
+      && new Set(capabilities).size === capabilities.length;
+  }
+  return !!rule && rule.runtime === name && rule.hostApiVersion === api && same(capabilities, rule.capabilities);
+}
+
 export function resolveRuntime(id: string, version: string, runtime: unknown, api: unknown,
   file: unknown, capabilities: unknown, dependencies: unknown) {
   const rule = profiles.get(id);
   const name = runtime === undefined ? (api === 1 ? 'javascript' : api === 2 ? 'workflow' : undefined) : runtime;
+  if (!supportsRuntime(id, name, api, capabilities)) return;
   if (name === 'javascript') {
-    const allowed = api === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records', 'input.text', ...Object.keys(registryLabels)];
-    if ((rule && rule.runtime !== name) || (api !== 1 && api !== 3) || file !== 'app.js'
-      || !Array.isArray(capabilities) || capabilities.some(c => !allowed.includes(c))
-      || new Set(capabilities).size !== capabilities.length || !same(dependencies, [])) return;
+    if (file !== 'app.js' || !same(dependencies, [])) return;
     return { capabilities: capabilities as string[], read: (source: string) => ({ runtime: 'javascript', source } as const) };
   }
-  if (!rule || rule.runtime !== name || rule.hostApiVersion !== api || rule.entry !== file
-    || !same(capabilities, rule.capabilities)) return;
+  if (!rule || rule.entry !== file) return;
   const legacy = rule.legacyBefore && compareVersions(version, rule.legacyBefore) < 0;
   if (!same(dependencies, legacy ? [] : rule.dependencies)) return;
   return { capabilities: rule.capabilities, read(source: string) {

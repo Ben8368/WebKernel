@@ -2,7 +2,7 @@ import { compareVersions } from '../lib/core-config';
 import { downloadSignedFile, sha256, verifySignedDocument } from '../lib/signed-distribution';
 import { releaseSource } from '../lib/release-source';
 import { PlatformError } from '../kernel/errors';
-import { resolveRuntime } from './runtimes';
+import { resolveRuntime, supportsRuntime } from './runtimes';
 
 declare const __CORE_APP_PUBLIC_KEY_B64__: string;
 declare const __CORE_APP_ROTATION_PUBLIC_KEY_B64__: string | undefined;
@@ -14,7 +14,14 @@ const idPattern = /^[a-z][a-z0-9-]{0,39}$/;
 const lifetime = 30 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
-export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string };
+declare const __STANDALONE__: boolean;
+type Host = 'standalone' | 'full';
+const host: Host = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? 'standalone' : 'full';
+type Requirements = {
+  minimumHostVersion: string; runtime: string; hostApiVersion: number; capabilities: string[]; hosts: Host[];
+};
+type View = { version: 1; placeholder: string; rows: number };
+export type Entry = { id: string; version: string; title: string; description: string; manifestSha256: string; requirements?: Requirements; view?: View };
 export type Workspace = { kernelApi: 1; osApi: 1; title: string; apps: string[] };
 export type Catalog = { workspace?: Workspace; sequence: number; digest: string; expires: number; apps: Entry[]; revokedManifestDigests: string[] };
 export type Artifact = { entry: Entry; manifestText: string; source: string };
@@ -28,12 +35,56 @@ async function signedBody(text: string, type: 'app-catalog' | 'app-package') {
   return verifySignedDocument(text, keys, 'core-app-v1', type, '应用');
 }
 
+function isRequirements(value: any): value is Requirements {
+  return typeof value?.minimumHostVersion === 'string' && versionPattern.test(value.minimumHostVersion)
+    && typeof value.runtime === 'string' && /^[a-z][a-z-]{0,39}$/.test(value.runtime)
+    && Number.isSafeInteger(value.hostApiVersion) && value.hostApiVersion > 0
+    && Array.isArray(value.hosts) && value.hosts.length > 0 && value.hosts.length <= 2
+    && new Set(value.hosts).size === value.hosts.length && value.hosts.every(name => name === 'standalone' || name === 'full')
+    && Array.isArray(value.capabilities) && value.capabilities.length <= 16
+    && new Set(value.capabilities).size === value.capabilities.length
+    && value.capabilities.every(name => typeof name === 'string' && /^[a-z][a-z0-9.]{0,63}$/.test(name));
+}
+
+function capabilityIssue(capabilities: string[], minimumHostVersion: string, target: Host) {
+  if (capabilities.some(name => name === 'vfs.app' || name.startsWith('events.')) && compareVersions(minimumHostVersion, '0.2.5') < 0) {
+    return '文件与事件接口需要声明最低宿主版本 v0.2.5 或更高。';
+  }
+  if (capabilities.includes('input.text') && compareVersions(minimumHostVersion, '0.2.5') < 0) {
+    return 'input.text 需要声明最低宿主版本 v0.2.5 或更高。';
+  }
+  if (target === 'standalone') {
+    const missing = capabilities.filter(name => ['downloads.active', 'system.idle', 'system.displays', 'events.tabs', 'events.downloads'].includes(name));
+    if (missing.length) return '独立宿主不支持 ' + missing.join('、') + '。';
+  }
+}
+
+export function incompatibility(entry: Entry, version: string, target: Host = host): string | undefined {
+  const req = entry.requirements;
+  if (req === undefined) return; // 旧目录仍在下载清单后完整验证。
+  if (!isRequirements(req)) return '应用兼容性声明无效。';
+  if (!req.hosts.includes(target) || target === 'standalone' && req.runtime !== 'javascript') {
+    return target === 'standalone' ? '此应用需要完整版工作台。' : '此应用需要独立宿主。';
+  }
+  if (compareVersions(version, req.minimumHostVersion) < 0) return `需要宿主 v${req.minimumHostVersion} 或更高版本，当前为 v${version}。`;
+  const issue = capabilityIssue(req.capabilities, req.minimumHostVersion, target);
+  if (issue) return issue;
+  if (!supportsRuntime(entry.id, req.runtime, req.hostApiVersion, req.capabilities)) {
+    return `宿主不支持 ${req.runtime} API ${req.hostApiVersion} 或所需能力（${req.capabilities.join('、') || '无'}）。`;
+  }
+}
+
 function isEntry(entry: any): entry is Entry {
   return typeof entry?.id === 'string' && idPattern.test(entry.id)
     && typeof entry.version === 'string' && versionPattern.test(entry.version)
     && typeof entry.title === 'string' && Boolean(entry.title.trim()) && entry.title.length <= 80
     && typeof entry.description === 'string' && entry.description.length <= 240
-    && typeof entry.manifestSha256 === 'string' && digestPattern.test(entry.manifestSha256);
+    && typeof entry.manifestSha256 === 'string' && digestPattern.test(entry.manifestSha256)
+    && (entry.requirements === undefined || isRequirements(entry.requirements))
+    && (entry.view === undefined || (entry.view?.version === 1 && entry.requirements?.capabilities.includes('input.text')
+      && Object.keys(entry.view).every(key => ['version', 'placeholder', 'rows'].includes(key))
+      && typeof entry.view.placeholder === 'string' && !!entry.view.placeholder.trim() && entry.view.placeholder.length <= 120
+      && Number.isInteger(entry.view.rows) && entry.view.rows >= 2 && entry.view.rows <= 10));
 }
 
 function timestamp(value: unknown) {
@@ -85,6 +136,13 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
   }
   const { document } = await signedBody(manifestText, 'app-package');
   const { entry: file, capabilities, minimumHostVersion, dependencies } = document;
+  const req = entry.requirements;
+  if (req && (req.minimumHostVersion !== minimumHostVersion || req.runtime !== document.runtime
+    || req.hostApiVersion !== document.hostApiVersion || JSON.stringify(req.capabilities) !== JSON.stringify(capabilities))) {
+    throw new PlatformError('ARTIFACT_INVALID', '目录兼容性声明与签名清单不符。');
+  }
+  const reason = incompatibility(entry, hostVersion);
+  if (reason) throw new PlatformError('HOST_INCOMPATIBLE', reason);
   const runtime = resolveRuntime(entry.id, entry.version, document.runtime, document.hostApiVersion,
     file?.file, capabilities, dependencies === undefined ? [] : dependencies);
   if (document.id !== entry.id || document.version !== entry.version || !runtime
@@ -93,6 +151,8 @@ async function verifyManifest(entry: Entry, manifestText: string, hostVersion: s
     || typeof file.sha256 !== 'string' || !digestPattern.test(file.sha256)) {
     throw new PlatformError('HOST_INCOMPATIBLE', '应用清单字段或宿主 API 无效。');
   }
+  const issue = !req && capabilityIssue(capabilities, minimumHostVersion, host);
+  if (issue) throw new PlatformError('HOST_INCOMPATIBLE', issue);
   if (compareVersions(hostVersion, minimumHostVersion) < 0) {
     throw new PlatformError('HOST_INCOMPATIBLE', '此应用需要更新的 MV3 工作台。');
   }
@@ -109,6 +169,8 @@ async function verifySource(source: string, file: { file: string; size: number; 
 
 export async function fetchArtifact(entry: Entry, hostVersion: string) {
   if (!isEntry(entry)) throw new Error('应用目录条目无效。');
+  const reason = incompatibility(entry, hostVersion);
+  if (reason) throw new PlatformError('HOST_INCOMPATIBLE', reason);
   const tag = `app-${entry.id}-v${entry.version}`;
   const error = '应用资源下载失败或来源无效。';
   const manifestText = await downloadSignedFile(releaseSource.asset(tag, 'app-manifest.json'), 8192, false, error);

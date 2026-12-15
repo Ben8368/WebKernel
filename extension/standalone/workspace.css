@@ -19,3 +19,9 @@ h2 { margin:0; font-size:19px }
 p,#version { color:#4b617c }
 textarea { display:block; box-sizing:border-box; width:100%; margin:12px 0; resize:vertical }
 output { display:block; white-space:pre-wrap; margin-top:10px }
+details { margin:14px 0; overflow:auto; max-height:340px }
+summary { cursor:pointer; font-weight:600; padding:6px 0 }
+table { border-collapse:collapse; width:100%; text-align:left; font-size:14px; white-space:nowrap }
+th,td { padding:6px 12px; border-bottom:1px solid #dae2ef }
+th { position:sticky; top:0; background:#edf1f6 }
+tbody tr:nth-child(odd) { background:white }

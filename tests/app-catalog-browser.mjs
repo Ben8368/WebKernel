@@ -50,7 +50,7 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     const base = `${repo}app-${entry.id}-v${version}`;
     assets.set(`${base}/app-manifest.json`, manifest);
     assets.set(`${base}/app.js`, source);
-    return { ...entry, version, manifestSha256: digest(manifest) };
+    return { ...entry, requirements: undefined, version, manifestSha256: digest(manifest) };
   }
   const invalidSignature = JSON.parse(initialCatalog);
   invalidSignature.signature = (invalidSignature.signature.startsWith('A') ? 'B' : 'A') + invalidSignature.signature.slice(1);
@@ -196,7 +196,18 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
     await visible('应用签名验证失败。');
     assert.equal(await page.getByRole('button', { name: /^安装/ }).count(), 0);
     index = initialCatalog;
+    if (initialEntry.requirements) {
+      const future = { ...initialEntry, id: 'future', title: '新版工具',
+        requirements: { ...initialEntry.requirements, minimumHostVersion: '99.0.0' } };
+      index = signAppDocument({ ...initialDocument, apps: [initialEntry, future] }, privateKey);
+    }
     await refresh();
+    if (initialEntry.requirements) {
+      await button('查看新版工具详情').click();
+      await page.getByText(/需要宿主 v99\.0\.0/).waitFor();
+      assert.equal(await button('安装新版工具').count(), 0);
+      await button('返回应用列表').click();
+    }
     await button('查看安全中心详情').click();
     await visible('应用介绍');
     await visible('隔离运行');
@@ -390,6 +401,17 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       await shortcut.click();
       const window = page.getByRole('region', { name: title, exact: true });
       await window.getByText(content, { exact: true }).waitFor();
+      if (requirePairedWebOsUi && initialEntry.requirements && id === 'fetcher') {
+        await button('最小化' + title).click();
+        await button('最小化应用中心').click();
+        await controls.locator('summary').click();
+        await button('刷新实例').click();
+        await page.locator('.kernel-instance').filter({ hasText: '窗口 · ' + title + ' · 已挂起' }).waitFor();
+        await controls.locator('summary').click();
+        await button('切换到应用中心').click();
+        await button('切换到' + title).click();
+        await window.getByText(content, { exact: true }).waitFor();
+      }
       if (id === 'location-check') {
         await button('切换到应用中心').click();
         await card.getByRole('button', { name: '停用', exact: true }).click();
@@ -459,11 +481,18 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       }, rotation.privateKey);
       await refresh();
       await button('安装地点清单预检').click();
-      await button('授权并安装').click();
-      await button('输入文本').click();
-      await page.getByRole('textbox', { name: '本次运行的文本' }).fill('北京\n上海\n 北京 ');
-      await button('运行').click();
-      await visible('可用地点 2 个');
+      const bytes = assets.get(`${repo}${portable.tag}/app-manifest.json`);
+      const pkg = JSON.parse(Buffer.from(JSON.parse(bytes).body, 'base64'));
+      if (pkg.minimumHostVersion === '0.2.4') {
+        await visible('input.text 需要声明最低宿主版本 v0.2.5 或更高。');
+        assert.equal(await button('授权并安装').count(), 0);
+      } else {
+        await button('授权并安装').click();
+        await button('输入文本').click();
+        await page.getByRole('textbox', { name: '本次运行的文本' }).fill('北京\n上海\n 北京 ');
+        await button('运行').click();
+        await visible('可用地点 2 个');
+      }
     }
   } catch (error) {
     t.diagnostic(JSON.stringify(browserErrors));

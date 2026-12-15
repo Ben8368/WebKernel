@@ -1,8 +1,9 @@
 import { requireAppGrants, type Capability } from '../kernel/capabilities';
 import { PlatformError } from '../kernel/errors';
-import { fetchArtifact, fetchCatalog, verifyArtifact, type Artifact, type Catalog, type Entry } from './protocol';
+import { canBatch, type TextCheckpoint } from '../kernel/text-workflow';
+import { fetchArtifact, fetchCatalog, incompatibility, verifyArtifact, type Artifact, type Catalog, type Entry } from './protocol';
 
-export type InstalledApp = Artifact & { enabled: boolean; grants: Capability[] };
+export type InstalledApp = Artifact & { enabled: boolean; grants: Capability[]; batch?: TextCheckpoint };
 export type InstalledSnapshot = { apps: InstalledApp[]; sequence: number; digest: string; revoked: string[] };
 declare const __STANDALONE__: boolean;
 const standalone = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__;
@@ -22,6 +23,31 @@ function appLock<T>(callback: () => Promise<T>): Promise<T> {
 }
 
 function hostVersion() { return chrome.runtime.getManifest().version; }
+
+type DirectoryState = { apps: Pick<InstalledApp, 'entry' | 'enabled' | 'grants'>[]; revoked: string[] };
+function directoryView(state: InstalledSnapshot): DirectoryState {
+  return { apps: state.apps.map(({ entry, enabled, grants }) => ({ entry, enabled, grants })), revoked: state.revoked };
+}
+
+// 只发布安装元数据。先订阅再首读，逐次传递撤权，防止旧首读复活已失效实例。
+export const appDirectory = {
+  incompatibility: (entry: Entry) => incompatibility(entry, hostVersion()),
+  observe(apply: (state?: DirectoryState) => void, failed?: (error: unknown) => void) {
+    let initial = true;
+    function changed(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+      if (area !== 'local' || !Object.hasOwn(changes, appStorageKey)) return;
+      initial = false;
+      const state = changes[appStorageKey].newValue as InstalledSnapshot | undefined;
+      apply(state && directoryView(state));
+    }
+    chrome.storage.onChanged.addListener(changed);
+    void installedApps().then(state => { if (initial) apply(directoryView(state)); }, error => { if (initial) failed?.(error); });
+    return () => {
+      initial = false;
+      chrome.storage.onChanged.removeListener(changed);
+    };
+  },
+};
 
 export function assertCatalogAdvance(previous: Pick<InstalledSnapshot, 'sequence' | 'digest'>, catalog: Catalog) {
   if (catalog.sequence < previous.sequence || catalog.sequence === previous.sequence && catalog.digest !== previous.digest) {
@@ -68,13 +94,38 @@ export async function installApp(candidate: InstallCandidate, granted: Capabilit
     if (!entry || state.revoked.includes(manifestSha256) || standalone && !catalog.workspace?.apps.includes(id)) {
       throw new PlatformError('APP_UNAVAILABLE', '应用目录已变化，请刷新后再安装。');
     }
+    if (entry.version !== artifact.entry.version || JSON.stringify(entry.requirements) !== JSON.stringify(artifact.entry.requirements)) {
+      throw new PlatformError('APP_UNAVAILABLE', '应用兼容性声明已变化，请刷新后再安装。');
+    }
     const previous = state.apps.find(app => app.entry.id === id);
     if (!previous && state.apps.length >= 128) throw new Error('已达到应用安装数量上限。');
     if (previous?.entry.version === artifact.entry.version && previous.entry.manifestSha256 !== manifestSha256) {
       throw new Error('同一应用版本的签名清单已改变。');
     }
-    const next = { ...artifact, entry, enabled: previous?.enabled ?? true, grants: capabilities };
+    const next = { entry, source: artifact.source, manifestText: artifact.manifestText, enabled: previous?.enabled ?? true,
+      grants: capabilities, batch: previous?.entry.manifestSha256 === manifestSha256 ? previous.batch : undefined };
     await save({ ...state, apps: [...state.apps.filter(app => app.entry.id !== id), next] });
+  });
+}
+
+// 在安装锁内提交，卸载或换版与检查点写入不会互相覆盖。清除本地结果不依赖网络。
+export function saveBatch(entry: Entry, expected: number, update?: { batch: TextCheckpoint; catalogDigest: string; expires: number }) {
+  return appLock(async () => {
+    const state = await installedApps();
+    const app = state.apps.find(item => item.entry.id === entry.id);
+    if (!app || app.entry.manifestSha256 !== entry.manifestSha256 || (app.batch?.results.length ?? 0) !== expected) {
+      throw new Error('应用或进度已改变，请刷新后重试。');
+    }
+    if (update) {
+      const { batch, catalogDigest, expires } = update;
+      if (!app.enabled || !canBatch(app.grants) || state.revoked.includes(entry.manifestSha256)
+        || state.digest !== catalogDigest || !(expires > Date.now()) || batch.manifestSha256 !== entry.manifestSha256
+        || batch.results.length !== expected + 1 || app.batch && app.batch.inputSha256 !== batch.inputSha256) {
+        throw new Error('分组运行授权或进度已失效。');
+      }
+      app.batch = batch;
+    } else delete app.batch;
+    await save(state);
   });
 }
 
@@ -104,11 +155,11 @@ export async function authorizeLaunch(id: string, pinned?: Artifact) {
     if (!installed?.enabled || !artifact || artifact.entry.id !== id || state.revoked.includes(artifact.entry.manifestSha256)) {
       throw new PlatformError('APP_UNAVAILABLE', '应用已停用、卸载或撤销。');
     }
-    if (standalone && (!catalog.workspace?.apps.includes(id)
-      || !catalog.apps.some(entry => entry.id === id && entry.manifestSha256 === artifact.entry.manifestSha256))) {
+    const current = catalog.apps.find(entry => entry.id === id && entry.manifestSha256 === artifact.entry.manifestSha256);
+    if (standalone && (!catalog.workspace?.apps.includes(id) || !current)) {
       throw new PlatformError('APP_UNAVAILABLE', '工作台入口已更新，请刷新目录。');
     }
-    const verified = await verifyArtifact(artifact, hostVersion());
+    const verified = await verifyArtifact(current ? { ...artifact, entry: current } : artifact, hostVersion());
     if (verified.executable.runtime === 'workflow') {
       const missing = verified.executable.dependencies.filter(dependency => {
         const app = state.apps.find(item => item.entry.id === dependency);

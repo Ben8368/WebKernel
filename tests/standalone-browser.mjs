@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -23,12 +23,60 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   const signed = await readFile(join(dir, 'catalog.json'));
   const catalog = JSON.parse(Buffer.from(JSON.parse(signed).body, 'base64'));
   // 对端升级前，用原有签名样例验证工作台。
-  const modern = !!catalog.workspace;
+  const places = packages.find(item => item.entry.id === 'place-list');
+  const readPackage = async item => JSON.parse(Buffer.from(JSON.parse(
+    await readFile(join(dir, item.tag, 'app-manifest.json'))).body, 'base64'));
+  const modern = !!places && (await readPackage(places)).minimumHostVersion !== '0.2.4';
   const bundle = packages.find(item => item.entry.id === (modern ? 'place-list' : 'sandbox-sample'));
   const { id, title, version, manifestSha256 } = bundle.entry;
-  if (!modern) catalog.workspace = { kernelApi: 1, osApi: 1, title: 'WebOS', apps: [id] };
-  let index = modern ? signed : signAppDocument(catalog, privateKey);
+  if (!catalog.workspace) catalog.workspace = { kernelApi: 1, osApi: 1, title: 'WebOS', apps: [id] };
   const urls = new Map();
+  const manifest = await readPackage(bundle);
+  if (places && !modern) {
+    urls.set('https://github.com/Ben8368/WebOS/releases/download/' + places.tag + '/app-manifest.json',
+      await readFile(join(dir, places.tag, 'app-manifest.json')));
+  }
+  const legacy = [['legacy-text', 'input.text'], ['legacy-display', 'system.displays']];
+  const fileId = 'file-test';
+  const fileSource = Buffer.from(`
+    let id = 0, next;
+    function call(method, input = {}) {
+      return new Promise(resolve => {
+        next = resolve;
+        postMessage({ type: 'request', requestId: ++id, version: 1, method, input });
+      });
+    }
+    onmessage = async ({data}) => {
+      if (data.type === 'response') return next(data.value);
+      try {
+        const rows = [];
+        for (const path of ['db/1', 'opfs/2']) {
+          const {handle} = await call('vfs.open', {text: path});
+          const {text} = await call('vfs.read', {handle});
+          rows.push(path + ' ' + (text || '空'));
+          if (!(await call('vfs.write', {handle, text: '已保存'})).ok) throw Error();
+          if (!(await call('vfs.close', {handle})).ok) throw Error();
+        }
+        postMessage({type: 'result', title: '文件检查', rows});
+      } catch { postMessage({type: 'error', message: '文件检查失败'}); }
+    };`);
+  const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+  const fileManifest = signAppDocument({ ...manifest, id: fileId, minimumHostVersion: '0.2.5', hostApiVersion: 3,
+    runtime: 'javascript', capabilities: ['vfs.app'], entry: {file: 'app.js', size: fileSource.length, sha256: sha(fileSource)} }, privateKey);
+  const fileBase = 'https://github.com/Ben8368/WebOS/releases/download/app-' + fileId + '-v' + version;
+  catalog.apps.push({id: fileId, title: '文件验证', version, description: '', manifestSha256: sha(fileManifest)});
+  catalog.workspace.apps.push(fileId);
+  urls.set(fileBase + '/app-manifest.json', fileManifest);
+  urls.set(fileBase + '/app.js', fileSource);
+  for (const [name, capability] of legacy) {
+    const bytes = signAppDocument({ ...manifest, id: name, hostApiVersion: 3, runtime: 'javascript',
+      minimumHostVersion: '0.2.4', capabilities: [capability] }, privateKey);
+    catalog.apps.push({ id: name, title: name, description: '', version,
+      manifestSha256: createHash('sha256').update(bytes).digest('hex') });
+    catalog.workspace.apps.push(name);
+    urls.set('https://github.com/Ben8368/WebOS/releases/download/app-' + name + '-v' + version + '/app-manifest.json', bytes);
+  }
+  let index = signAppDocument(catalog, privateKey);
   for (const file of ['app-manifest.json', 'app.js']) {
     urls.set('https://github.com/Ben8368/WebOS/releases/download/' + bundle.tag + '/' + file, await readFile(join(dir, bundle.tag, file)));
   }
@@ -46,10 +94,19 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
     args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension,
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
   });
-  await context.route('**/*', route => {
+  let catalogReads = 0;
+  let failAt = -1;
+  let hold;
+  await context.route('**/*', async route => {
     const url = route.request().url();
     if (url.startsWith('chrome-extension:')) return route.continue();
-    const body = url === 'https://raw.githubusercontent.com/Ben8368/WebOS/main/registry/catalog.json' ? index : urls.get(url);
+    const isCatalog = url === 'https://raw.githubusercontent.com/Ben8368/WebOS/main/registry/catalog.json';
+    if (isCatalog && ++catalogReads === failAt) return route.abort();
+    if (isCatalog && hold) {
+      hold.started.resolve();
+      await hold.resume.promise;
+    }
+    const body = isCatalog ? index : urls.get(url);
     return body ? route.fulfill({ body }) : route.abort();
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -58,9 +115,22 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   await page.goto(new URL('workspace.html', worker.url()).href);
   const button = name => page.getByRole('button', { name, exact: true });
   await page.getByText(/内核已就绪/).waitFor();
+  await page.locator('summary').filter({ hasText: 'Chrome 120+' }).click();
+  await page.getByRole('row').filter({ hasText: 'system.cpu' }).filter({ hasText: '已授权' }).waitFor();
+  await page.getByRole('row').filter({ hasText: 'system.display' }).filter({ hasText: '未声明' }).waitFor();
+  await page.locator('summary').click();
+  for (const [name, capability] of legacy) {
+    await page.getByRole('article').filter({ hasText: name }).getByRole('button', { name: '安装 ' + version }).click();
+    await page.locator('#notice').filter({ hasText: capability }).waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+  }
+  if (places && !modern) {
+    await page.getByRole('article').filter({ hasText: places.entry.title }).getByRole('button', { name: '安装 ' + places.entry.version }).click();
+    await page.locator('#notice').filter({ hasText: 'input.text' }).waitFor();
+  }
   const card = page.getByRole('article').filter({ hasText: title });
   const install = card.getByRole('button', { name: '安装 ' + version });
-  const sourceUrl = [...urls.keys()].find(url => url.endsWith('/app.js'));
+  const sourceUrl = [...urls.keys()].find(url => url.endsWith(bundle.tag + '/app.js'));
   const source = urls.get(sourceUrl);
   urls.set(sourceUrl, Buffer.alloc(source.length, 32));
   await install.click();
@@ -68,9 +138,60 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   urls.set(sourceUrl, source);
   await install.click();
   await button('确认安装').click();
+  if (bundle.entry.view) {
+    assert.equal(await card.getByRole('textbox').getAttribute('placeholder'), bundle.entry.view.placeholder);
+    assert.equal(await card.getByRole('textbox').getAttribute('rows'), String(bundle.entry.view.rows));
+  }
   if (modern) await card.getByRole('textbox').fill('北京\n上海\n 北京 \n' + '长'.repeat(301));
   await card.getByRole('button', { name: '运行', exact: true }).click();
   await card.getByText(modern ? /可用地点 2 个/ : /安全能力概览/).waitFor();
+  if (modern) {
+    const text = '南昌\n南昌\n\n深圳\n成都';
+    await card.getByRole('textbox').fill(text);
+    hold = { started: Promise.withResolvers(), resume: Promise.withResolvers() };
+    const startCount = catalogReads;
+    try {
+      await button('分组运行').click();
+      await hold.started.promise;
+      await button('本组后暂停').click();
+    } finally {
+      hold.resume.resolve();
+      hold = undefined;
+    }
+    await card.getByText('分组进度 · 1/2').waitFor();
+    assert.equal(catalogReads, startCount + 1);
+    await button('继续处理').click();
+    await card.getByText('分组进度 · 2/2').waitFor();
+    assert.equal(catalogReads, startCount + 2);
+    await button('清除分组记录').click();
+    await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
+    failAt = catalogReads + 2;
+    await button('分组运行').click();
+    await page.getByText(/签名应用目录暂不可用/).waitFor();
+    await card.getByText('分组进度 · 1/2').waitFor();
+    await page.reload();
+    await button('继续分组运行').waitFor();
+    assert.equal(await card.getByRole('textbox').inputValue(), '');
+    await card.getByRole('textbox').fill('其他\n\n深圳');
+    await button('继续分组运行').click();
+    await page.getByText(/请核对原始分组文本/).waitFor();
+    await card.getByRole('textbox').fill(text);
+    const before = catalogReads;
+    await button('继续分组运行').click();
+    await card.getByText('分组进度 · 2/2').waitFor();
+    assert.equal(catalogReads - before, 1);
+    assert.match(await card.locator('output').innerText(), /第 1 组[\s\S]*重复 1 个[\s\S]*第 2 组[\s\S]*可用地点 2 个/);
+  }
+  const files = page.getByRole('article').filter({ hasText: '文件验证' });
+  await files.getByRole('button', { name: '安装 ' + version }).click();
+  await button('确认安装').click();
+  await files.getByRole('button', { name: '运行', exact: true }).click();
+  await files.getByText(/db\/1 空[\s\S]*opfs\/2 空/).waitFor();
+  await page.reload();
+  await files.getByRole('button', { name: '运行', exact: true }).click();
+  await files.getByText(/db\/1 已保存[\s\S]*opfs\/2 已保存/).waitFor();
+  await files.getByRole('button', { name: '卸载' }).click();
+  await files.getByRole('button', { name: '安装 ' + version }).waitFor();
   index = undefined;
   await button('刷新签名目录').click();
   await page.getByText(/可导出本地数据/).waitFor();
@@ -79,6 +200,12 @@ test('独立宿主加载签名工作台，拒绝篡改和撤销，离线保留�
   const records = JSON.parse(await readFile(await download.path()));
   assert.equal(records[0].id, id);
   assert.ok(!('source' in records[0]) && !('input' in records[0]));
+  if (modern) {
+    assert.equal(records[0].batch.results.length, 2);
+    assert.doesNotMatch(JSON.stringify(records), /inputSha256|南昌|深圳/);
+    await button('清除分组记录').click();
+    await card.getByText(/分组进度/).waitFor({ state: 'hidden' });
+  }
   index = signAppDocument({ ...catalog, sequence: 2, workspace: { ...catalog.workspace, apps: [] },
     apps: [], revokedManifestDigests: [manifestSha256] }, privateKey);
   await button('刷新签名目录').click();

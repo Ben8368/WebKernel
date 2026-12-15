@@ -1,15 +1,19 @@
-import { authorizeLaunch, installApp, installedApps, prepareApp, refreshCatalog, setAppState, appStorageKey } from '../app-catalog/manager';
+import { InstanceManager } from '../kernel/instances';
+import { appDirectory, authorizeLaunch, installApp, installedApps, prepareApp, refreshCatalog, saveBatch,
+  setAppState, appStorageKey, type InstalledSnapshot } from '../app-catalog/manager';
+import { canBatch, runTextWorkflow, type TextCheckpoint } from '../kernel/text-workflow';
 import type { Catalog, Entry } from '../app-catalog/protocol';
 import { runSandboxApp } from '../app-catalog/sandbox';
 import { capabilityLabels } from '../kernel/capabilities';
 import { preferenceKey } from '../kernel/registry';
+import { capabilityMatrix } from '../hal/matrix';
 import { invoke } from '../kernel/workspace-ipc';
 import type { powerStatus } from '../kernel/power';
 
 const element = (id: string) => document.getElementById(id)!;
 const notice = element('notice');
 const dialog = document.querySelector('dialog')!;
-const runs = new Map<string, AbortController>();
+const runs = new InstanceManager();
 const outputs = new Map<string, string>();
 let catalog: Catalog | undefined;
 let busy = false;
@@ -44,23 +48,54 @@ async function install(entry: Entry) {
   } finally { busy = false; }
 }
 
-async function launch(entry: Entry, input?: string) {
+function withBatchLock(id: string, work: () => Promise<void>) {
+  return navigator.locks.request('kernel:batch:' + id, { ifAvailable: true }, async lock => {
+    if (!lock) throw new Error('另一个窗口正在处理此应用的分组任务。');
+    await work();
+  });
+}
+
+async function launch(entry: Entry, input?: string, batch?: { previous?: TextCheckpoint }) {
   const { id, manifestSha256 } = entry;
   if (runs.has(id)) return;
-  const controller = new AbortController();
-  runs.set(id, controller);
+  const instance = runs.start(id, undefined, !!batch);
   outputs.delete(manifestSha256);
   try {
     await render();
-    const launch = await authorizeLaunch(id);
-    controller.signal.throwIfAborted();
-    if (launch.app.entry.manifestSha256 !== manifestSha256 || launch.executable.runtime !== 'javascript') {
-      throw new Error('入口已改变，请刷新目录。');
+    const { signal } = instance;
+    const catalogDigest = catalog?.digest;
+    let expires: number;
+    async function execute(text: string) {
+      await instance.checkpoint();
+      signal.throwIfAborted();
+      const launch = await authorizeLaunch(id);
+      signal.throwIfAborted();
+      if (launch.app.entry.manifestSha256 !== manifestSha256 || launch.executable.runtime !== 'javascript'
+        || !catalogDigest || launch.catalogDigest !== catalogDigest || batch && !canBatch(launch.capabilities)) {
+        throw new Error('入口已改变，请刷新目录。');
+      }
+      expires = launch.expires;
+      return runSandboxApp({ ...launch, input: text }, signal);
     }
-    const result = await runSandboxApp({ ...launch, input }, controller.signal);
-    outputs.set(manifestSha256, [result.title, ...result.rows].join('\n'));
+    if (batch) {
+      await withBatchLock(id, async () => {
+        const current = (await installedApps()).apps.find(app => app.entry.id === id)?.batch;
+        if (current?.inputSha256 !== batch.previous?.inputSha256 || current?.results.length !== batch.previous?.results.length) {
+          throw new Error('分组进度已改变，请重新确认。');
+        }
+        await runTextWorkflow(input, manifestSha256, current, signal, execute,
+          next => saveBatch(entry, next.results.length - 1, { batch: next, catalogDigest, expires }));
+      });
+    } else {
+      const result = await execute(input);
+      signal.throwIfAborted();
+      outputs.set(manifestSha256, [result.title, ...result.rows].join('\n'));
+    }
+    instance.finish('completed');
+  } catch (error) {
+    instance.finish('failed');
+    throw error;
   } finally {
-    runs.delete(id);
     await render();
   }
 }
@@ -91,7 +126,12 @@ async function render() {
     const description = document.createElement('p');
     description.textContent = entry.description;
     card.append(heading, description);
-    if (offer && offer.manifestSha256 !== installed?.entry.manifestSha256) {
+    const reason = offer && appDirectory.incompatibility(offer);
+    if (reason) {
+      const explanation = document.createElement('p');
+      explanation.textContent = reason;
+      card.append(explanation);
+    } else if (offer && offer.manifestSha256 !== installed?.entry.manifestSha256) {
       action(card, (installed ? '更新至 ' : '安装 ') + offer.version, () => install(offer));
     }
     if (installed) {
@@ -100,20 +140,52 @@ async function render() {
       const status = document.createElement('p');
       status.textContent = installed.entry.version + ' · ' + (revoked ? '已撤销' : installed.enabled ? '已启用' : '已停用');
       card.append(status);
-      if (runs.has(id)) action(card, '停止', async () => runs.get(id)?.abort());
-      else if (installed.enabled && !revoked && offer?.manifestSha256 === digest) {
+      const running = runs.has(id);
+      const batch = installed.batch;
+      const instance = runs.get(id);
+      if (instance) {
+        action(card, '停止', async () => instance.stop());
+        if (instance.suspendable) {
+          const paused = instance.state === 'suspended';
+          action(card, paused ? '继续处理' : '本组后暂停', async () => {
+            if (paused) instance.resume();
+            else instance.suspend();
+            await render();
+          });
+        }
+      }
+      if (installed.enabled && !revoked && !reason && offer?.manifestSha256 === digest) {
         let input: HTMLTextAreaElement | undefined;
         if (installed.grants.includes('input.text')) {
           input = document.createElement('textarea');
           input.dataset.digest = digest;
           input.value = drafts.get(digest) ?? '';
           input.maxLength = 32768;
-          input.rows = 5;
-          input.placeholder = '本次运行的文本';
-          input.setAttribute('aria-label', input.placeholder);
+          input.readOnly = running;
+          input.rows = offer.view?.rows ?? 5;
+          input.placeholder = offer.view?.placeholder ?? '本次运行的文本';
+          input.setAttribute('aria-label', '本次运行的文本');
           card.append(input);
         }
-        action(card, '运行', () => launch(installed.entry, input?.value));
+        if (!running) action(card, '运行', () => launch(installed.entry, input?.value));
+        if (input && canBatch(installed.grants) && !running && (!batch || batch.results.length < batch.total)) {
+          const hint = document.createElement('p');
+          hint.textContent = batch ? '请重新输入相同的分组文本，从下一组继续。'
+            : '用空行分隔，最多 16 组。分组运行会在本机保存进度和各组结果，结果可能包含输入内容。';
+          card.append(hint);
+          action(card, batch ? '继续分组运行' : '分组运行', () => launch(installed.entry, input.value, { previous: batch }));
+        }
+      }
+      if (batch) {
+        const progress = document.createElement('p');
+        progress.textContent = `分组进度 · ${batch.results.length}/${batch.total}`;
+        card.append(progress);
+        if (!running) action(card, '清除分组记录', () => withBatchLock(id, () => saveBatch(installed.entry, batch.results.length)));
+        if (installed.enabled && !revoked) {
+          const report = document.createElement('output');
+          report.textContent = batch.results.map(({ title, rows }, i) => [`第 ${i + 1} 组 · ${title}`, ...rows].join('\n')).join('\n\n');
+          card.append(report);
+        }
       }
       if (installed.enabled || (offer && !revoked)) {
         action(card, installed.enabled ? '停用' : '启用', () => setAppState(id, installed.enabled ? 'disable' : 'enable'));
@@ -152,10 +224,10 @@ async function refresh() {
 
 async function exportData() {
   const { apps } = await installedApps();
-  const records = await Promise.all(apps.map(async ({ entry, enabled, grants }) => {
+  const records = await Promise.all(apps.map(async ({ entry, enabled, grants, batch }) => {
     const key = preferenceKey(entry.id);
     return { id: entry.id, version: entry.version, enabled, grants, preference: (await chrome.storage.local.get(key))[key] ?? null,
-      result: outputs.get(entry.manifestSha256) };
+      result: outputs.get(entry.manifestSha256), batch: batch && { total: batch.total, results: batch.results } };
   }));
   const url = URL.createObjectURL(new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -170,11 +242,45 @@ const fail = (error: unknown) => { notice.textContent = message(error); };
 element('refresh').onclick = () => { void refresh().catch(fail); };
 element('export').onclick = () => { void exportData().catch(fail); };
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && Object.hasOwn(changes, appStorageKey)) void render().catch(fail);
+  if (area !== 'local' || !Object.hasOwn(changes, appStorageKey)) return;
+  const state = changes[appStorageKey].newValue as InstalledSnapshot | undefined;
+  for (const [id, run] of runs.active()) {
+    const app = state?.apps.find(item => item.entry.id === id);
+    if (!app?.enabled || state.digest !== catalog?.digest || state.revoked.includes(app.entry.manifestSha256)
+      || !catalog?.apps.some(item => item.id === id && item.manifestSha256 === app.entry.manifestSha256)) run.stop();
+  }
+  void render().catch(fail);
 });
-window.addEventListener('pagehide', () => { for (const run of runs.values()) run.abort(); });
+window.addEventListener('pagehide', () => { runs.stopAll(); });
 void invoke<ReturnType<typeof powerStatus>>('kernel.status').then(status => {
   element('diagnostics').textContent = '内核已就绪 · 当前进程启动于 ' + new Date(status.startedAt).toLocaleString();
+}).catch(fail);
+void capabilityMatrix().then(rows => {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = '浏览器能力 · ' + rows[0].platform + ' · Chrome ' + rows[0].minimumChrome + '+';
+  details.append(summary);
+  const table = document.createElement('table');
+  const header = table.createTHead().insertRow();
+  for (const name of ['接口', '调用版本', '权限', '探测', '实现', '适用条件']) {
+    const cell = document.createElement('th');
+    cell.textContent = name;
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const item of rows) {
+    const row = body.insertRow();
+    const grant = item.declaration === 'absent' ? '未声明' : item.granted ? '已授权' : '未授权';
+    row.insertCell().textContent = item.api;
+    row.insertCell().textContent = item.since ? 'Chrome ' + item.since + '+' : '未标注';
+    row.insertCell().textContent = (item.permission ? item.permission + ' · ' + grant : '无需额外权限')
+      + (item.siteAccess ? ' · 另需站点授权' : '');
+    row.insertCell().textContent = item.present ? '存在' : '缺失';
+    row.insertCell().textContent = { syscall: '系统调用', host: '宿主', planned: '待接入' }[item.status];
+    row.insertCell().textContent = item.constraint ?? '按当前平台探测';
+  }
+  details.append(table);
+  element('diagnostics').after(details);
 }).catch(fail);
 void render().catch(fail);
 void refresh().catch(fail);
