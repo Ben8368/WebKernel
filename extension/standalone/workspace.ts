@@ -351,8 +351,7 @@ window.addEventListener('pagehide', () => { runs.stopAll(); });
 void invoke<ReturnType<typeof powerStatus>>('kernel.status').then(status => {
   element('diagnostics').textContent = '内核已就绪 · 当前进程启动于 ' + new Date(status.startedAt).toLocaleString();
 }).catch(fail);
-async function renderCapabilities() {
-  const rows = await capabilityMatrix();
+function renderCapabilities(rows: Awaited<ReturnType<typeof capabilityMatrix>>) {
   const details = document.createElement('details');
   details.id = 'capabilities';
   const previous = document.getElementById('capabilities') as HTMLDetailsElement | null;
@@ -384,7 +383,15 @@ async function renderCapabilities() {
   if (previous) previous.replaceWith(details);
   else element('diagnostics').after(details);
 }
-const refreshCapabilities = () => { void renderCapabilities().catch(fail); };
+let capabilityRevision = 0;
+function refreshCapabilities() {
+  const revision = ++capabilityRevision;
+  void capabilityMatrix().then(rows => {
+    if (revision === capabilityRevision) renderCapabilities(rows);
+  }).catch(error => {
+    if (revision === capabilityRevision) fail(error);
+  });
+}
 chrome.permissions.onAdded.addListener(refreshCapabilities);
 chrome.permissions.onRemoved.addListener(refreshCapabilities);
 refreshCapabilities();

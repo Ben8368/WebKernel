@@ -5,7 +5,83 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { build } from 'esbuild';
 import { unzipSync } from 'fflate';
+import { JSDOM } from 'jsdom';
+
+test('浏览器能力诊断保留最新权限状态，展开后刷新仍保持展开', async t => {
+  const [{ outputFiles: [bundle] }, html] = await Promise.all([
+    build({
+      entryPoints: ['extension/standalone/workspace.ts'], tsconfig: 'tsconfig.kernel.json',
+      bundle: true, write: false, format: 'iife', define: { __CORE_APP_PUBLIC_KEY_B64__: '""' },
+    }),
+    readFile('extension/standalone/workspace.html', 'utf8'),
+  ]);
+  const { window } = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const events = new window.EventTarget();
+  const platformReads = [];
+  let permissions = [];
+  window.navigator.locks = { request: async (_key, callback) => callback() };
+  Object.assign(window, {
+    TextEncoder, TextDecoder,
+    chrome: {
+      runtime: {
+        getManifest: () => ({ version: '0.2.5', minimum_chrome_version: '120', optional_permissions: ['idle'] }),
+        getPlatformInfo: () => {
+          const read = Promise.withResolvers();
+          platformReads.push(read);
+          return read.promise;
+        },
+        sendMessage: async ({ requestId, method }) => ({
+          requestId, bootId: 'boot', protocolVersion: 1, ok: true,
+          result: method === 'kernel.hello' ? 'session' : { startedAt: 0 },
+        }),
+      },
+      permissions: {
+        getAll: async () => ({ permissions }),
+        onAdded: { addListener: listener => events.addEventListener('added', listener) },
+        onRemoved: { addListener: listener => events.addEventListener('removed', listener) },
+      },
+      storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } },
+      idle: { queryState() {} },
+    },
+  });
+  window.eval(bundle.text);
+  const details = () => window.document.querySelector('#capabilities');
+  const idle = () => [...details().querySelectorAll('tbody tr')].find(row => row.cells[0].textContent === 'idle');
+  platformReads[0].resolve({ os: 'win' });
+  await setImmediate();
+  details().open = true;
+
+  permissions = ['idle'];
+  events.dispatchEvent(new window.Event('added'));
+  permissions = [];
+  events.dispatchEvent(new window.Event('removed'));
+  platformReads[2].resolve({ os: 'win' });
+  await setImmediate();
+  const latest = details();
+  assert.equal(idle().cells[3].textContent, 'idle · 未授权');
+  assert.equal(latest.open, true);
+
+  platformReads[1].resolve({ os: 'win' });
+  await setImmediate();
+  assert.equal(idle().cells[1].textContent, '待授权');
+  assert.equal(details(), latest);
+
+  permissions = ['idle'];
+  events.dispatchEvent(new window.Event('added'));
+  permissions = [];
+  events.dispatchEvent(new window.Event('removed'));
+  platformReads[4].resolve({ os: 'win' });
+  await setImmediate();
+  const notice = window.document.querySelector('#notice');
+  const latestNotice = notice.textContent;
+  platformReads[3].reject(new window.Error('过期探测失败'));
+  await setImmediate();
+  assert.equal(notice.textContent, latestNotice);
+});
 
 test('无 WebOS、无组装缓存时独立构建与发布，签名覆盖整个 ZIP', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'kernel-standalone-'));
