@@ -15,7 +15,7 @@ const appRotationPublicKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const chromeKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey;
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), "oai-ads-mv3-test-"));
+  const root = await mkdtemp(join(tmpdir(), "webkernel-release-test-"));
   t.after(async () => {
     assert.equal(dirname(root), resolve(tmpdir()));
     await rm(root, { recursive: true, force: true });
@@ -76,7 +76,8 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.match(result.stdout, /授权到期 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 香港时间 \(UTC\+8\)/);
   const { signature, ...meta } = await readJson(join(copy.output, "build-meta.json"));
   assert.equal(meta.schemaVersion, 3);
-  assert.equal(meta.projectName, "oai-ads-workflow");
+  assert.equal(meta.projectName, "webos");
+  assert.ok(!verify("RSA-SHA256", Buffer.from(JSON.stringify({ ...meta, projectName: "webkernel-workflows" })), publicKey, Buffer.from(signature, "base64")));
   assert.equal(meta.releasedAt, copy.releasedAt);
   assert.equal(Date.parse(meta.expiresAt) - Date.parse(meta.releasedAt), 30 * 24 * 60 * 60 * 1000);
   assert.equal(meta.buildId, "github-release-42");
@@ -137,6 +138,13 @@ test("release metadata is tied to the published release and is stable when rebui
   assert.ok(!Object.keys(entries).some(path => /\/(?:adapters|lib)\//.test(path)));
   assert.equal(entries["WebOS/README.md"], undefined);
   assert.equal(entries["WebOS/example.csv"], undefined);
+
+  const workflow = run(copy, ["scripts/build.mjs", "--workflows"]);
+  assert.equal(workflow.status, 0, workflow.stderr);
+  const workflowMeta = await readJson(join(copy.root, "dist", "WebKernelWorkflows", "build-meta.json"));
+  assert.equal(workflowMeta.projectName, "webkernel-workflows");
+  await writeFile(join(copy.output, "build-meta.json"), JSON.stringify({ ...meta, signature, projectName: workflowMeta.projectName }));
+  assert.notEqual(run(copy, ["scripts/package.mjs"]).status, 0);
 });
 
 test("development builds stay unsigned and draft, expired or mismatched releases cannot be packaged", async t => {

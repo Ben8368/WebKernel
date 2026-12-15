@@ -1,5 +1,6 @@
 import { compareVersions, loadCoreConfig } from './core-config';
 import { getReleaseMetadata } from './build-metadata';
+import { workflowHost } from './host-profile';
 import { releaseSource } from './release-source';
 import { PlatformError } from '../kernel/errors';
 
@@ -123,9 +124,8 @@ function callCore(exports: any, request: Record<string, unknown>): any {
 async function checkedRuntime(expected?: CoreIdentity): Promise<CoreRuntime> {
   const config = await loadCoreConfig();
   const meta = await getReleaseMetadata();
-  const workflow = meta.projectName === 'webkernel-workflows';
-  const registered = workflow ? config.workflowReleaseWindows?.[meta.version] : config.releaseWindows[meta.version];
-  if (workflow && config.workflowReleaseBuildIds?.[meta.version] !== meta.buildId) {
+  const registered = workflowHost ? config.workflowReleaseWindows?.[meta.version] : config.releaseWindows[meta.version];
+  if (workflowHost && config.workflowReleaseBuildIds?.[meta.version] !== meta.buildId) {
     throw new Error('工作流宿主的发布 ID 尚未登记。');
   }
   if (registered !== meta.releasedAt || Date.parse(meta.expiresAt) !== Date.parse(registered) + 30 * 24 * 60 * 60 * 1000) {

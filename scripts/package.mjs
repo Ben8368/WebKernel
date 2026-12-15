@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
+import { releaseProject } from "../extension/lib/release-project.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8"));
@@ -14,7 +15,7 @@ const outputDir = resolve(projectRoot, "dist", artifactName);
 const zipPath = resolve(projectRoot, "dist", `${artifactName}-v${packageJson.version}.zip`);
 const meta = JSON.parse(await readFile(resolve(outputDir, "build-meta.json"), "utf8"));
 if (meta.schemaVersion !== 3 || meta.version !== packageJson.version || !meta.signature
-  || meta.projectName !== (workflows ? "webkernel-workflows" : "oai-ads-workflow")
+  || meta.projectName !== releaseProject(workflows)
   || !(Date.parse(meta.expiresAt) > Date.now())) {
   throw new Error("A signed, unexpired release build is required before packaging.");
 }
