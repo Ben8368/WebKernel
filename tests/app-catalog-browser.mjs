@@ -394,6 +394,39 @@ test('Chromium installs, updates, stops, and uninstalls signed apps and refuses 
       ...initialDocument, sequence: 11, apps: entries, revokedManifestDigests: revocations,
     }, rotation.privateKey);
     await refresh();
+    if (requirePairedWebOsUi) {
+      await button('查看小红书详情').waitFor();
+      const viewport = page.viewportSize();
+      try {
+        for (const width of [1280, 760, 360]) {
+          await page.setViewportSize({ width, height: 720 });
+          const layout = await page.locator('.signed-app-list').evaluate(async list => {
+            const cards = [...list.querySelectorAll('.signed-app-card')];
+            await Promise.all(cards.map(card => card.querySelector('img')?.decode()));
+            return cards.map(card => {
+              const rect = card.getBoundingClientRect();
+              const icon = card.querySelector('.signed-app-icon').getBoundingClientRect();
+              const title = card.querySelector('.signed-app-card-main').getBoundingClientRect();
+              return { x: rect.x, y: rect.y, height: rect.height, width: card.clientWidth,
+                scrollWidth: card.scrollWidth, iconHeight: icon.height,
+                titleOverlapsIcon: title.left < icon.right, iconLoaded: !!card.querySelector('img')?.naturalWidth };
+            });
+          });
+          assert.equal(layout.length, 6);
+          for (const card of layout) {
+            assert.ok(card.iconLoaded);
+            assert.ok(card.scrollWidth <= card.width + 1);
+            assert.equal(card.titleOverlapsIcon, false);
+            assert.equal(card.iconHeight, width === 360 ? 44 : 52);
+          }
+          if (width === 1280) assert.equal(layout[0].y, layout[1].y);
+          assert.ok(width === 1280 ? layout[1].x > layout[0].x : layout[1].y > layout[0].y);
+          assert.equal(layout[0].height, layout[1].height);
+        }
+      } finally {
+        if (viewport) await page.setViewportSize(viewport);
+      }
+    }
     for (const [id, title] of [['xhs-adapter', '小红书'], ['doubao-adapter', '豆包']]) {
       const card = page.locator('.signed-app-card').filter({ has: page.getByText(title, { exact: true }) });
       await install(card, title).click();
