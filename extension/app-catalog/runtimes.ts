@@ -1,4 +1,3 @@
-import { bindings } from '@product/bindings';
 import { registryLabels } from '../kernel/registry';
 import { compareVersions } from '../lib/core-config';
 
@@ -7,7 +6,11 @@ type Binding = {
   capabilities: string[]; dependencies: string[]; legacyBefore?: string;
   validate?: (source: string, id: string) => unknown;
 };
-const profiles = new Map<string, Binding>(bindings.map(rule => [rule.id, rule]));
+const profiles = new Map<string, Binding>();
+export function setProfiles(bindings: Binding[]) {
+  profiles.clear();
+  for (const rule of bindings) profiles.set(rule.id, rule);
+}
 function same(values: unknown, expected: string[]) {
   return Array.isArray(values) && values.length === expected.length && new Set(values).size === values.length
     && values.every(value => typeof value === 'string' && expected.includes(value));

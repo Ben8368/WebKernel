@@ -47,7 +47,9 @@ jobs:
       - run: cargo build --locked --release --target wasm32-unknown-unknown
         working-directory: core
       - run: npm ci
-      - run: npm run compose
+      - run: npm ci
+        working-directory: core
+      - run: npm run test:paired
         env:
           WEBOS_WORKSPACE: core
       - run: node --import tsx --test tests/runtime-contract.test.mjs
@@ -65,6 +67,4 @@ jobs:
           node "$PLAYWRIGHT_MODULE/cli.js" install --with-deps --no-shell chromium
           CHROMIUM_EXECUTABLE="$(node -p 'require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath()')"
           export CHROMIUM_EXECUTABLE
-          CORE_WORKSPACE=core node --test tests/standalone-browser.mjs
-          CORE_WORKSPACE=core node --test tests/app-catalog-browser.mjs
-          CORE_WORKSPACE=core node --test tests/location-app-browser.mjs
+          node --test tests/boot-browser.mjs

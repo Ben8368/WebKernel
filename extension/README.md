@@ -1,8 +1,8 @@
 # WebKernel 扩展宿主
 
-`background-entry.ts` 连接通用 IPC、运行状态和组装期服务入口。`background.ts` 只管理工作台标签页。用户态入口由 WebOS 提供，内核不得导入任何具体应用、驱动或 React 组件。
+`background-entry.ts` 连接通用 IPC、运行状态和签名系统服务入口。`background.ts` 只管理工作台标签页。用户态入口由 WebOS 提供，内核不得导入任何具体应用、驱动或 React 组件。
 
-`kernel/permissions.ts` 管理可选浏览器授权，`kernel/registry.ts` 按应用声明管理受限沙箱能力。`<all_urls>` 仅供用户主动开启；不会注册全站常驻脚本。`offscreen` 用于经授权复制诊断，文档用完关闭。
+`kernel/permissions.ts` 管理可选浏览器授权，`kernel/registry.ts` 按应用声明管理受限沙箱能力。`<all_urls>` 仅供用户主动开启；不会注册全站常驻脚本。`offscreen` 承载隔离后台服务并复用同一文档复制诊断。
 
 `kernel/workspace-ipc.ts` 只接受扩展自身工作台顶层文档；沙箱只能通过绑定本次安装身份的 MessageChannel 调用经注册方法。`kernel/task-runtime.ts` 和 `kernel/power.ts` 提供恢复闹钟、串行执行、任务租约及调度策略。`app-catalog/` 验签、检查版本、撤销和当前授权。`lib/core-client.ts` 只提供已核验的 ABI 调用，业务请求由 WebOS 构造。
 
@@ -22,7 +22,7 @@
 
 工作台通过 `@kernel/instances` 查询当前文档的受信窗口和沙箱，通过 `kernel.status` 获取后台任务快照。最小化仅标记窗口挂起，后台任务不会随窗口关闭而停止。任务的暂停命令先持久化检查点，再中止本次执行。重复恢复合并为一次，退出时释放租约。实例标识只在当前进程有效。
 
-## 独立宿主与平台范围
+## 历史独立宿主与平台范围
 
 工作台向后台的 `workflow.checkpoint` 提交只读分组结果。后台核对检查点版本、应用摘要、已完成前缀与目录有效期，在安装锁内写入。Worker 重启后重新握手，响应丢失时由用户核对进度后续跑。输入原文不写入检查点。
 

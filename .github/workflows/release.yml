@@ -19,12 +19,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$GITHUB_REF" =~ ^refs/tags/((kernel|workflow)-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status')"
           [[ "$status" = ahead || "$status" = identical ]]
   independent-host:
     needs: verify-tag
-    if: startsWith(github.ref, 'refs/tags/kernel-v')
     environment: release
     permissions:
       contents: write
@@ -38,13 +37,17 @@ jobs:
           node-version: "22.24.0"
           package-manager-cache: false
       - run: npm ci
-      - run: npm run test:kernel
+      - run: npm test
+      - run: npm run typecheck
       - name: Sign independent host
-        run: npm run package:kernel
+        run: npm run package
         env:
           CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
           CORE_APP_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_APP_ROTATION_PUBLIC_KEY_B64 }}
-          KERNEL_EXTENSION_PUBLIC_KEY_B64: ${{ vars.KERNEL_EXTENSION_PUBLIC_KEY_B64 }}
+          SYSTEM_PUBLIC_KEY_B64: ${{ vars.SYSTEM_PUBLIC_KEY_B64 }}
+          CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
+          CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64 }}
+          CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
           CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
           BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
       - name: Upload and verify independent assets
@@ -53,6 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $meta = Get-Content -Raw dist/WebKernel/build-meta.json | ConvertFrom-Json -DateKind String
           $zip = "WebKernel-v$version.zip"
           $release = gh release view $env:GITHUB_REF_NAME --json assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -70,109 +74,4 @@ jobs:
             }
             "$file SHA-256 $digest" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
           }
-
-  package:
-    needs: verify-tag
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/workflow-v')
-    environment: release
-    permissions:
-      contents: write
-    runs-on: windows-latest
-    env:
-      WEBOS_WORKSPACE: core
-      CORE_WORKSPACE: core
-      WEBOS_SHA: ${{ vars.WEBOS_RELEASE_SHA }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Require a pinned WebOS commit
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ($env:WEBOS_SHA -cnotmatch '^[0-9a-f]{40}$') { throw '需要配置 WEBOS_RELEASE_SHA' }
-          $status = gh api "repos/Ben8368/WebOS/compare/${env:WEBOS_SHA}...main" --jq '.status'
-          if ($LASTEXITCODE -ne 0 -or $status -notin @('ahead', 'identical')) {
-            throw 'WEBOS_RELEASE_SHA 必须指向 WebOS main 历史中的提交。'
-          }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Ben8368/WebOS
-          ref: ${{ env.WEBOS_SHA }}
-          path: core
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22.24.0"
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm test
-      - run: npm run typecheck
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: 1.98.1
-          targets: wasm32-unknown-unknown
-      - run: cargo build --locked --release --target wasm32-unknown-unknown
-        working-directory: core
-      - name: Test the pinned WebOS runtime contract
-        run: node --import tsx --test tests/runtime-contract.test.mjs
-      - run: node scripts/compose.mjs --production
-      - shell: pwsh
-        run: '"WebOS: $env:WEBOS_SHA" >> $env:GITHUB_STEP_SUMMARY'
-      - name: Sign and package from the published release
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_REF_NAME.StartsWith('workflow-v')) { npm run package:workflows }
-          else { npm run package }
-        env:
-          CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
-          CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64 }}
-          CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
-          CORE_APP_ROTATION_PUBLIC_KEY_B64: ${{ vars.CORE_APP_ROTATION_PUBLIC_KEY_B64 }}
-          CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
-          WORKFLOW_EXTENSION_PUBLIC_KEY_B64: ${{ vars.WORKFLOW_EXTENSION_PUBLIC_KEY_B64 }}
-          KERNEL_EXTENSION_PUBLIC_KEY_B64: ${{ vars.KERNEL_EXTENSION_PUBLIC_KEY_B64 }}
-          CHROME_EXTENSION_PUBLIC_KEY_B64: ${{ vars.CHROME_EXTENSION_PUBLIC_KEY_B64 }}
-          BUILD_SIGNING_PRIVATE_KEY_B64: ${{ secrets.BUILD_SIGNING_PRIVATE_KEY_B64 }}
-      - name: Upload ZIP and report the lease
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $release = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).release
-          $project = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
-          $windowKey = 'releaseWindows'
-          $idKey = 'releaseBuildIds'
-          if ($env:GITHUB_REF_NAME.StartsWith('workflow-v')) {
-            $project.artifactName = 'WebKernelWorkflows'
-            $windowKey = 'workflowReleaseWindows'
-            $idKey = 'workflowReleaseBuildIds'
-          }
-          $meta = Get-Content -Raw -LiteralPath "dist/$($project.artifactName)/build-meta.json" | ConvertFrom-Json -DateKind String
-          $zip = "dist/$($project.artifactName)-v$($project.version).zip"
-          $assetName = Split-Path -Leaf $zip
-          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $published = gh release view $release.tag_name --repo $env:GITHUB_REPOSITORY --json assets
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($assetName -notin ($published | ConvertFrom-Json).assets.name) {
-            gh release upload $release.tag_name $zip --repo $env:GITHUB_REPOSITORY
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          $scratch = [System.IO.Directory]::CreateTempSubdirectory('webos-release-').FullName
-          gh release download $release.tag_name --repo $env:GITHUB_REPOSITORY --pattern $assetName --dir $scratch
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $publishedHash = (Get-FileHash -LiteralPath (Join-Path $scratch $assetName) -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($publishedHash -ne $zipHash) { throw 'GitHub Release ZIP differs from the signed build.' }
-          $hongKong = [TimeZoneInfo]::FindSystemTimeZoneById('Asia/Hong_Kong')
-          $released = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.releasedAt), $hongKong)
-          $expires = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Parse($meta.expiresAt), $hongKong)
-          @(
-            "版本 $($meta.version)"
-            "源码提交 $env:GITHUB_SHA"
-            "发布资产 $assetName SHA-256 $zipHash"
-            "发布时间 $($released.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
-            "授权到期 $($expires.ToString('yyyy-MM-dd HH:mm:ss')) 香港时间 (UTC+8)"
-            "将 UTC 原值 $($meta.releasedAt) 登记到 WebOS 仓库的 runtime-config.json ${windowKey}[version]。"
-            "将构建 ID $($meta.buildId) 登记到同一文件的 ${idKey}[version]。"
-          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          "请登记 releaseWindows[$version] 为 $($meta.releasedAt)，releaseBuildIds[$version] 为 $($meta.buildId)" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

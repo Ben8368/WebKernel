@@ -1,3 +1,4 @@
+import '../boot/offscreen';
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js')
     || message?.target !== 'clipboard' || typeof message.text !== 'string' || message.text.length > 4096) return false;

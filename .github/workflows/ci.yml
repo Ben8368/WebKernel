@@ -8,12 +8,12 @@ on:
 permissions:
   contents: read
 
-env:
-  WEBOS_WORKSPACE: core
-
 jobs:
   independent-host:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,52 +23,6 @@ jobs:
           node-version: "22.24.0"
           package-manager-cache: false
       - run: npm ci
-      - run: npm run test:kernel
-      - run: npm run build:kernel
-
-  test-and-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Ben8368/WebOS
-          path: core
-          ref: refs/heads/main
-          persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22.24.0"
-          cache: npm
-      - run: npm ci
-      - name: Run tests
-        run: npm test
-      - name: Type check
-        run: npm run typecheck
-      - name: Build extension
-        run: npm run build
-
-  windows-release-package:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Ben8368/WebOS
-          path: core
-          ref: refs/heads/main
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22.24.0"
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm run compose
-      - name: Test signed release packaging
-        run: node --test tests/release-build.test.js
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build

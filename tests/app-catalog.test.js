@@ -1,3 +1,4 @@
+import { setProfiles } from '../extension/app-catalog/runtimes.ts';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
@@ -158,12 +159,18 @@ test('package checks source origin, manifest identity, permissions, and artifact
   let encoded = envelope(manifest);
   let script = source;
   let origin = 'https://release-assets.githubusercontent.com/fixture';
+  let wpk = JSON.stringify({schemaVersion:1,manifestText:encoded,source});
+  const packaged = {...entry,wpkSha256:sha256(wpk)};
   t.mock.method(globalThis, 'fetch', async url => {
-    const response = new Response(url.endsWith('app.js') ? script : encoded);
+    const response = new Response(url.endsWith('.wpk') ? wpk : url.endsWith('app.js') ? script : encoded);
     Object.defineProperty(response, 'url', { value: origin });
     return response;
   });
   assert.deepEqual((await fetchArtifact(entry, '0.1.0')).capabilities, ['sample.read']);
+  assert.equal((await fetchArtifact(packaged,'0.1.0')).artifact.source,source);
+  wpk = JSON.stringify({...JSON.parse(wpk),source:'0'.repeat(source.length)});
+  await assert.rejects(fetchArtifact(packaged,'0.1.0'),/WPK 摘要/);
+  await assert.rejects(fetchArtifact({...packaged,wpkSha256:sha256(wpk)},'0.1.0'),/SHA-256/);
   await assert.rejects(fetchArtifact(entry, '0.0.1'), /更新的 MV3/);
   script = '0'.repeat(source.length);
   await assert.rejects(fetchArtifact(entry, '0.1.0'), /SHA-256/);
@@ -175,6 +182,12 @@ test('package checks source origin, manifest identity, permissions, and artifact
 });
 
 test('signed runtime selects the verified executable and accepts legacy packages', async t => {
+  setProfiles([{ id:'location-check', runtime:'workflow', hostApiVersion:2, entry:'location-check.json', capabilities:['location.check'], dependencies:[], validate(source) {
+    const data = JSON.parse(source);
+    if (data.workflow.recover !== 'collect-reply') throw new Error('流程无效');
+    return data;
+  } }]);
+  t.after(() => setProfiles([]));
   globalThis.__CORE_APP_PUBLIC_KEY_B64__ = key;
   t.after(() => { delete globalThis.__CORE_APP_PUBLIC_KEY_B64__; });
   const definition = {

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 3,
-  "projectName": "webos",
-  "version": "0.1.0",
+  "schemaVersion": 4,
+  "projectName": "webkernel",
+  "version": "0.3.0",
   "buildId": "",
   "releasedAt": "",
   "expiresAt": "",
