@@ -9,7 +9,7 @@ type Binding = {
 const profiles = new Map<string, Binding>();
 export function setProfiles(bindings: Binding[]) {
   profiles.clear();
-  for (const rule of bindings) profiles.set(rule.id, rule);
+  for (const rule of bindings) profiles.set(rule.id, { ...rule, dependencies: rule.dependencies ?? [] });
 }
 function same(values: unknown, expected: string[]) {
   return Array.isArray(values) && values.length === expected.length && new Set(values).size === values.length

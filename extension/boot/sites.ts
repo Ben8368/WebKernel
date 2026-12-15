@@ -21,20 +21,24 @@ chrome.tabs.onRemoved.addListener((id) => owned.delete(id));
 export async function siteCall(image: Image, method: string, args: any[]) {
   const [a, b, c] = args;
   const { modules } = image.system;
-  const state = await installedApps();
-  const enabled = (id: string) => {
-    const app = state.apps.find((item) => item.entry.id === id);
-    return (
-      app?.enabled &&
-      !state.revoked.includes(app.entry.manifestSha256) &&
-      modules.find((m) => m.id === id)?.capabilities?.every((name) => app.grants.includes(name))
-    );
-  };
-  const origins = modules
-    .filter((m) => m.service && enabled(m.id))
-    .flatMap((m) => m.dependencies)
-    .filter(enabled)
-    .flatMap((id) => modules.find((m) => m.id === id).origins);
+  async function authorizedOrigins() {
+    const state = await installedApps();
+    const enabled = (id: string) => {
+      const app = state.apps.find((item) => item.entry.id === id);
+      return (
+        app?.enabled &&
+        !state.revoked.includes(app.entry.manifestSha256) &&
+        modules.find((m) => m.id === id)?.capabilities?.every((name) => app.grants.includes(name))
+      );
+    };
+    const origins = modules
+      .filter((m) => m.service && enabled(m.id))
+      .flatMap((m) => m.dependencies)
+      .filter(enabled)
+      .flatMap((id) => modules.find((m) => m.id === id)?.origins ?? []);
+    return origins;
+  }
+  const origins = await authorizedOrigins();
   if (method === 'sites.has')
     return (
       Array.isArray(a) &&
@@ -42,14 +46,14 @@ export async function siteCall(image: Image, method: string, args: any[]) {
       a.every((o) => origins.includes(o)) &&
       chrome.permissions.contains({ origins: a })
     );
-  async function allowed(raw: string) {
+  async function allowed(raw: string, currentOrigins = origins) {
     const url = new URL(raw);
     if (
       url.protocol !== 'https:' ||
       url.username ||
       url.password ||
       url.port ||
-      !origins.some((origin) => {
+      !currentOrigins.some((origin) => {
         const host = origin.slice(8, -2);
         return host.startsWith('*.')
           ? url.hostname === host.slice(2) || url.hostname.endsWith(host.slice(1))
@@ -85,7 +89,11 @@ export async function siteCall(image: Image, method: string, args: any[]) {
   const { origin } = await allowed(url);
   if (method === 'tabs.get') return { active, pinned, url, pendingUrl, status };
   if (pendingUrl && pendingUrl !== url) throw new Error('网页正在跳转。');
-  if (method === 'tabs.close' && !active && !pinned && owned.delete(tabId)) return chrome.tabs.remove(tabId);
+  if (method === 'tabs.close' && !active && !pinned && owned.has(tabId)) {
+    await chrome.tabs.remove(tabId);
+    owned.delete(tabId);
+    return;
+  }
   if (method === 'page.bind') return executeTopFrame({ tabId }, 'ISOLATED', () => location.href, []);
   if (
     method === 'page.action' &&
@@ -96,7 +104,9 @@ export async function siteCall(image: Image, method: string, args: any[]) {
       if (!owned.has(tabId) || active || pinned || !c.core?.wasmHash)
         throw new Error('任务标签页的所有权已变化。');
       await assertCoreReady(c.core);
-      if (!owned.has(tabId)) throw new Error('任务标签页已变化。');
+      await allowed(url, await authorizedOrigins());
+      const tab = await chrome.tabs.get(tabId);
+      if (!owned.has(tabId) || tab.active || tab.pinned || tab.url !== url || (tab.pendingUrl && tab.pendingUrl !== url)) throw new Error('任务标签页已变化。');
     }
     return executeTopFrame({ tabId, documentIds: [a.documentIds[0]] }, 'ISOLATED', interact, [origin, b, c]);
   }

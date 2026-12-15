@@ -10,7 +10,7 @@ import {
   installApp,
   setAppState,
 } from '../app-catalog/manager';
-import { profiles } from './image';
+import { profiles, disk, installed } from './image';
 import { capabilityLabels } from '../kernel/capabilities';
 import { runSandboxApp } from '../app-catalog/sandbox';
 import { assertCoreReady } from '../lib/core-client';
@@ -93,6 +93,12 @@ export function desktop(image: Image) {
       throw new Error('未声明的系统调用。');
     },
     { version: chrome.runtime.getManifest().version, labels: capabilityLabels },
+    async () => {
+      const current = await installed(await disk.load());
+      if (current.meta.sha256 !== image.meta.sha256) throw new Error('系统镜像已变更，请重新启动。');
+      image.meta = current.meta;
+      image.channel = current.channel;
+    },
   );
   const stop = appDirectory.observe((state) => view.port.postMessage({ event: 'apps', value: state }));
   const changed = (msg: any, sender: chrome.runtime.MessageSender) => {

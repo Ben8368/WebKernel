@@ -79,7 +79,7 @@ export function interact(origin: string, action: string, input: any) {
   const candidates = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]')).filter(
     (el) => el.multiple && !el.disabled && (!el.accept || /image|\*/i.test(el.accept)),
   );
-  const file = candidates.find((el) => root.contains(el)) || candidates[0];
+  const file = candidates.find((el) => root.contains(el));
   const state = { ...snapshot, draft, count, busy, enabled, file: !!file };
   if (action === 'read') return state;
   if (

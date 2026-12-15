@@ -30,7 +30,7 @@ async function activate(state: Disk) {
     } catch (error) {
       view?.close();
       progress(78, '系统槽 ' + slot + ' 启动失败，' + error.message, true);
-      state.active = previous === slot ? undefined : previous;
+      state.active = previous;
       // 只有首次试启动失败才丢弃候选镜像。离屏文档暂时不可用时保留已验证的系统槽。
       if (trial) {
         state.failed = state.fence;
@@ -48,6 +48,7 @@ async function boot(manual?: File) {
   initial();
   reset.disabled = start.disabled = true;
   let checked = false;
+  let mountedDigest: string | undefined;
   try {
     await lock(async () => {
       const state = await disk.load();
@@ -63,6 +64,7 @@ async function boot(manual?: File) {
         checked = true;
         if (!(await activate(state))) throw new Error('请安装有效的签名系统镜像。');
       }
+      mountedDigest = (await installed(state)).meta.sha256;
     });
     if (checked) return;
     void lock(async () => {
@@ -70,7 +72,8 @@ async function boot(manual?: File) {
       try {
         await update(state);
       } finally {
-        if (!(await installed(state).catch(() => null))) location.reload();
+        const current = await installed(state).catch(() => null);
+        if (state.pending || !current || current.meta.sha256 !== mountedDigest) location.reload();
       }
     }).catch((error) => console.warn('系统更新检查失败', error));
   } catch (error) {

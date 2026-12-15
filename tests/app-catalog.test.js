@@ -1,4 +1,4 @@
-import { setProfiles } from '../extension/app-catalog/runtimes.ts';
+import { setProfiles, resolveRuntime } from '../extension/app-catalog/runtimes.ts';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
@@ -353,4 +353,16 @@ test('签名工作台拒绝未知 API、重复或未列出的入口，手动输�
   assert.ok(call(createSandboxCapabilities(grants, 'a'.repeat(32769))).error);
   session.close();
   assert.ok(call(session).error);
+});
+
+test('省略依赖的签名模块与显式空依赖等价', () => {
+  const profile = {id:'adapter', runtime:'site-adapter', hostApiVersion:1, entry:'site-adapter.json', capabilities:[], validate:JSON.parse};
+  try {
+    setProfiles([profile]);
+    assert.ok(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],[]));
+    assert.equal(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],['other']), undefined);
+    setProfiles([{...profile, dependencies:['other']}]);
+    assert.equal(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],[]), undefined);
+    assert.ok(resolveRuntime('adapter','1.0.0','site-adapter',1,'site-adapter.json',[],['other']));
+  } finally { setProfiles([]); }
 });
